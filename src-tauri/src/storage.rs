@@ -54,6 +54,15 @@ impl StoragePaths {
     }
 }
 
+pub fn sync_project_manifest(
+    connection: &Connection,
+    paths: &StoragePaths,
+    project_id: &str,
+) -> ApiResult<()> {
+    let project = get_project(connection, project_id)?;
+    write_manifest(connection, paths, &project)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectData {
@@ -64,6 +73,7 @@ pub struct ProjectData {
     pub assets: Vec<serde_json::Value>,
     pub scenes: Vec<serde_json::Value>,
     pub lines: Vec<serde_json::Value>,
+    pub shots: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -168,6 +178,11 @@ fn query_project_data(connection: &Connection, project_id: &str) -> ApiResult<Pr
             "SELECT l.* FROM lines l JOIN episodes e ON l.episode_id = e.id WHERE e.project_id = ?1 ORDER BY e.number, l.position",
             &[&project_id],
         )?,
+        shots: query_json_rows(
+            connection,
+            "SELECT s.* FROM storyboard_shots s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1 ORDER BY e.number, s.position",
+            &[&project_id],
+        )?,
     })
 }
 
@@ -192,6 +207,10 @@ fn json_i64(row: &serde_json::Value, key: &str) -> i64 {
 
 fn json_optional_i64(row: &serde_json::Value, key: &str) -> Option<i64> {
     json_field(row, key).as_i64()
+}
+
+fn json_f64(row: &serde_json::Value, key: &str, default: f64) -> f64 {
+    json_field(row, key).as_f64().unwrap_or(default)
 }
 
 fn insert_project_data(
@@ -513,6 +532,52 @@ fn insert_project_data(
         )?;
     }
 
+    for row in &data.shots {
+        insert_row(
+            connection,
+            "storyboard_shots",
+            &[
+                "id",
+                "episode_id",
+                "scene_id",
+                "position",
+                "start_ms",
+                "end_ms",
+                "duration_ms",
+                "description",
+                "prompt",
+                "prompt_hash",
+                "image_asset_id",
+                "image_generated_prompt_hash",
+                "crop_focus_x",
+                "crop_focus_y",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                SqlValue::Text(Uuid::new_v4().to_string()),
+                to_sql(map_id(&episode_ids, json_optional_string(row, "episodeId"))),
+                to_sql(map_id(&scene_ids, json_optional_string(row, "sceneId"))),
+                SqlValue::Integer(json_i64(row, "position")),
+                SqlValue::Integer(json_i64(row, "startMs")),
+                SqlValue::Integer(json_i64(row, "endMs")),
+                SqlValue::Integer(json_i64(row, "durationMs")),
+                SqlValue::Text(json_string(row, "description")),
+                SqlValue::Text(json_string(row, "prompt")),
+                SqlValue::Text(json_string(row, "promptHash")),
+                to_sql(map_id(
+                    &asset_ids,
+                    json_optional_string(row, "imageAssetId"),
+                )),
+                to_sql(json_optional_string(row, "imageGeneratedPromptHash")),
+                SqlValue::Real(json_f64(row, "cropFocusX", 0.5)),
+                SqlValue::Real(json_f64(row, "cropFocusY", 0.5)),
+                SqlValue::Text(json_string(row, "createdAt")),
+                SqlValue::Text(json_string(row, "updatedAt")),
+            ],
+        )?;
+    }
+
     Ok(project_voice_profile_id.and_then(|old_id| voice_profile_ids.get(old_id).cloned()))
 }
 
@@ -527,14 +592,17 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         platform_preset_id: row.get(6)?,
         voice_profile_id: row.get(7)?,
         provider_id: row.get(8)?,
-        created_at: row.get(9)?,
-        updated_at: row.get(10)?,
+        tone: row.get(9)?,
+        era: row.get(10)?,
+        palette: row.get(11)?,
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
     })
 }
 
-const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, created_at, updated_at";
+const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, created_at, updated_at";
 
-const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
 
 fn validate_project_name(name: &str) -> ApiResult<String> {
     let trimmed = name.trim();
@@ -634,6 +702,9 @@ pub fn create_project(
         platform_preset_id: None,
         voice_profile_id: None,
         provider_id: None,
+        tone: None,
+        era: None,
+        palette: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -650,6 +721,9 @@ pub fn create_project(
             project.platform_preset_id,
             project.voice_profile_id,
             project.provider_id,
+            project.tone,
+            project.era,
+            project.palette,
             project.created_at,
             project.updated_at
         ],
@@ -680,15 +754,39 @@ pub fn update_project(
     if let Some(source_text) = input.source_text {
         project.source_text = Some(source_text);
     }
+    if let Some(tone) = input.tone {
+        project.tone = if tone.trim().is_empty() {
+            None
+        } else {
+            Some(tone.trim().to_string())
+        };
+    }
+    if let Some(era) = input.era {
+        project.era = if era.trim().is_empty() {
+            None
+        } else {
+            Some(era.trim().to_string())
+        };
+    }
+    if let Some(palette) = input.palette {
+        project.palette = if palette.trim().is_empty() {
+            None
+        } else {
+            Some(palette.trim().to_string())
+        };
+    }
     project.updated_at = now();
 
     connection.execute(
-        "UPDATE projects SET name = ?1, description = ?2, language = ?3, source_text = ?4, updated_at = ?5 WHERE id = ?6",
+        "UPDATE projects SET name = ?1, description = ?2, language = ?3, source_text = ?4, tone = ?5, era = ?6, palette = ?7, updated_at = ?8 WHERE id = ?9",
         params![
             project.name,
             project.description,
             project.language,
             project.source_text,
+            project.tone,
+            project.era,
+            project.palette,
             project.updated_at,
             project.id
         ],
@@ -792,6 +890,9 @@ pub fn duplicate_project(
         platform_preset_id: source.platform_preset_id.clone(),
         voice_profile_id: None,
         provider_id: source.provider_id.clone(),
+        tone: source.tone.clone(),
+        era: source.era.clone(),
+        palette: source.palette.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -808,6 +909,9 @@ pub fn duplicate_project(
             duplicate.platform_preset_id,
             duplicate.voice_profile_id,
             duplicate.provider_id,
+            duplicate.tone,
+            duplicate.era,
+            duplicate.palette,
             duplicate.created_at,
             duplicate.updated_at
         ],
@@ -953,16 +1057,39 @@ pub fn import_project_zip(
     }
 
     let timestamp = now();
+    let style_preset_id = match manifest.project.style_preset_id.as_deref() {
+        Some(style_id) => connection
+            .query_row(
+                "SELECT id FROM style_presets WHERE id = ?1",
+                params![style_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?,
+        None => None,
+    };
+    let platform_preset_id = match manifest.project.platform_preset_id.as_deref() {
+        Some(platform_id) => connection
+            .query_row(
+                "SELECT id FROM platform_presets WHERE id = ?1",
+                params![platform_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?,
+        None => None,
+    };
     let mut project = Project {
         id: Uuid::new_v4().to_string(),
         name: validate_project_name(&manifest.project.name)?,
         description: manifest.project.description.clone(),
         language: validate_language(&manifest.project.language)?,
         source_text: manifest.project.source_text.clone(),
-        style_preset_id: None,
-        platform_preset_id: None,
+        style_preset_id,
+        platform_preset_id,
         voice_profile_id: None,
         provider_id: None,
+        tone: manifest.project.tone.clone(),
+        era: manifest.project.era.clone(),
+        palette: manifest.project.palette.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -1012,6 +1139,9 @@ pub fn import_project_zip(
                 project.platform_preset_id,
                 project.voice_profile_id,
                 project.provider_id,
+                project.tone,
+                project.era,
+                project.palette,
                 project.created_at,
                 project.updated_at
             ],

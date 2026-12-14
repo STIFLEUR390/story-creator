@@ -30,7 +30,10 @@ Règle : aucun composant n'appelle `invoke` directement ; il passe par un servic
 | `secrets.rs` | Clés API dans le keyring OS + fallback `STORY_CREATOR_API_KEY_<ID>` en développement, sans cache. |
 | `providers.rs` | Profils OpenAI-like, test de connexion/validation des modèles, texte via `genai` + `ServiceTargetResolver`, fallback par priorité. |
 | `presets.rs` | CRUD styles, lieux, profils de voix ; catalogue de voix TTS françaises. |
-| `prompts.rs` | Constructeur de prompt d'image cohérent (style + personnages + lieux + contraintes). |
+| `prompts.rs` | Constructeur de prompt d'image cohérent (style + ton/époque/palette + personnages + lieux + contraintes), hash de prompt et rafraîchissement des prompts du storyboard. |
+| `bible.rs` | Bible de projet (ton, époque, palette, style), CRUD personnages ; mutations => prompts rafraîchis + manifeste synchronisé. |
+| `script.rs` | Découpage LLM via `genai` (JSON schema épisodes/scènes/lignes) et édition manuelle (CRUD, réordonnancement, regénération de ligne). |
+| `storyboard.rs` | Calcul `N = ceil(durée/3,6 s)`, répartition par scène, prompts par image, édition/regénération prompt & image, focus 9:16, détection des images obsolètes. |
 | `images.rs` | Génération d'images `/images` (OpenRouter) et `/images/generations` (OpenAI-compatible), cache, retries/backoff, concurrence 3. |
 | `tts.rs` | Synthèse `/audio/speech`, cache `cache/tts` par hash, durée exacte ffprobe, fallback providers. |
 | `ai_http.rs` | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx). |
@@ -71,7 +74,7 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
 
 ### Migrations
 
-- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations`).
+- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations` ; `0003_phase3.sql` : `projects.tone/era/palette`, table `storyboard_shots`).
 - Tableau `MIGRATIONS` dans `db.rs` ; application dans une transaction par version et `PRAGMA user_version`.
 - Une base plus récente que l'application est refusée avec une erreur explicite.
 - Migrations idempotentes (relancer ne réapplique pas une version déjà appliquée).
@@ -103,7 +106,8 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
     "characters": [],
     "assets": [],
     "scenes": [],
-    "lines": []
+    "lines": [],
+    "shots": []
   }
 }
 ```
@@ -192,6 +196,15 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 - **Voix off** : profils `voice_profiles` seedés en français (ElevenLabs, Gemini TTS, Azure MAI-Voice) + catalogue `tts_list_voices`. `POST /audio/speech` avec `model`, `input`, `voice`, `response_format` (`mp3`/`wav`/`pcm`/`opus`/`aac`/`flac`), `instructions`, `speed` ; cache `cache/tts` par hash texte+modèle+voix+paramètres ; durée exacte via ffprobe (traitement `s16le` pour `pcm`).
 - **Styles et cohérence** : 5 presets de styles intégrés (préfixe de style + suffixe anti-anachronisme/filigrane), CRUD styles/lieux, constructeur de prompt qui concatène de façon déterministe style + scène + fiches personnages + lieu + contraintes verticales 9:16 + suffixe.
 
+## 7bis. Bible, scénario et storyboard (Phase 3)
+
+- **Bible** : `projects.tone/era/palette/style_preset_id` + `characters` (nom, description, marqueurs visuels/tenue, voix) + `locations` (nom, description, marqueurs). Toute modification d'une fiche, d'un lieu, du style ou des champs de bible rafraîchit les prompts des scènes et plans du projet ; les images déjà générées deviennent obsolètes (`needs_regeneration` vrai quand `image_generated_prompt_hash != prompt_hash`).
+- **Découpage LLM** (`script_split_text`) : `genai` avec schéma JSON strict ; cible d'épisodes `round(mots_source / 300)` (1800 mots => 6 épisodes), 55–90 s, 15–21 lignes courtes, présent oral, bible injectée dans le prompt système. Remplace les épisodes du projet en transaction, estime la durée d'une ligne à ~100 mots/min (`mots × 600 ms`), associe les locuteurs aux personnages de la bible, synchronise le manifeste.
+- **Édition manuelle** : CRUD épisodes/scènes/lignes, réordonnancement validé (listes exactes), regénération LLM d'une ligne avec contexte (ligne précédente/suivante + bible). Toute mutation met à jour les durées d'épisode, recalcule les descriptions/prompts des plans de la scène concernée et réécrit `manifest.json`.
+- **Storyboard** : `N = ceil(durée_audio_épisode / 3600 ms)` images, répartition par scène proportionnelle aux durées (au moins 1 si possible), fenêtres temporelles contiguës `start_ms/end_ms/duration_ms`, description concrète par plan (description de scène + extrait de narration), prompt = style + bible + description + composition verticale centrée + suffixe anti-texte/filigrane/anachronisme. Table `storyboard_shots` : `prompt`, `prompt_hash`, `image_asset_id`, `image_generated_prompt_hash`, `crop_focus_x/y` (0..1), `needs_regeneration` calculé.
+- **Regénération image** : utilise le même pipeline que la Phase 2 (fallback providers, cache), copie le résultat dans `projects/<id>/media/img/storyboard/<shot>-<hash>.<ext>`, crée un asset image et met à jour le plan ; l'ancien asset/fichier est remplacé.
+- **UI `/studio`** : éditeur bible, scénario et storyboard avec sauvegarde automatique (onBlur / actions immédiates), aperçu du mapping scène → image → durée, édition des prompts, focus de recadrage et badges « image à regénérer ».
+
 ## 8. Sécurité et robustesse
 
 - Validation côté Rust de toutes les entrées de commandes (noms non vides, tailles, URL http(s), format d'image, outils connus, clés de réglages bornées).
@@ -203,4 +216,4 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 
 - Prérequis : Bun ≥ 1.4, Node ≥ 22.23.4, Rust stable, dépendances système Tauri (Linux : `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`).
 - `bun install` puis `bun run fetch:ffmpeg` avant `bun run tauri dev`.
-- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (36 tests : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images ; smoke test réseau réel optionnel `real_freellmapi_smoke_test` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.
+- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (43 tests + 1 smoke réseau ignoré : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage 1800 mots → 6 épisodes, édition/réordonnancement, storyboard durées réelles + invalidation/regénération images ; smoke test réseau réel optionnel `real_freellmapi_smoke_test` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.

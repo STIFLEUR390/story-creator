@@ -18,7 +18,7 @@ Les erreurs ont toujours la forme :
 | fournisseurs | `provider*`, `providers_*` | 2 (implémenté) |
 | styles / prompts | `style_preset_*`, `location_*`, `prompt_build_image` | 2 (implémenté) |
 | médias (images, TTS, voix) | `media_*`, `voice_profile_*`, `tts_list_voices` | 2 (implémenté) |
-| scénario / storyboard | `script_*`, `storyboard_*`, `episode_*`, `scene_*`, `line_*` | 3 (planifié) |
+| bible / scénario / storyboard | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*` | 3 (implémenté) |
 | rendu | `render_*` | 5 (planifié) |
 
 ## Types
@@ -153,6 +153,43 @@ Les presets intégrés peuvent être modifiés mais pas supprimés (`CONFLICT`).
 
 Les réponses de médias ne contiennent jamais les octets bruts : uniquement chemins locaux/cache, tailles, durées et métadonnées. Les clés API ne figurent dans aucun retour IPC, événement ou export.
 
+## Commandes implémentées (Phase 3)
+
+### Bible de projet
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `project_bible_get` | `{ projectId }` | `ProjectBible` (projet, style, personnages, lieux) |
+| `project_bible_update` | `{ projectId, input: { tone?, era?, palette?, stylePresetId? } }` | `ProjectBible` (prompts rafraîchis) |
+| `characters_list` | `{ projectId }` | `Character[]` |
+| `character_create` / `character_update` / `character_delete` | `{ input }` / `{ id, input }` / `{ id }` | `Character` / `Character` / `void` |
+
+Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des plans et signalent les images obsolètes.
+
+### Scénario
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `script_get` | `{ projectId }` | `ScriptManifest` (épisodes → scènes → lignes) |
+| `script_split_text` | `{ input: { projectId, text?, providerId?, model? } }` | `ScriptManifest` (6 épisodes pour 1800 mots, LLM `genai` JSON schema) |
+| `episode_update` | `{ id, input: { title?, summary? } }` | `ScriptManifest` |
+| `episodes_reorder` | `{ projectId, orderedIds[] }` | `ScriptManifest` |
+| `scene_create` / `scene_update` / `scene_delete` | `{ input }` / `{ id, input }` / `{ id }` | `ScriptManifest` |
+| `scenes_reorder` | `{ episodeId, orderedIds[] }` | `ScriptManifest` |
+| `line_create` / `line_update` / `line_delete` | `{ input }` / `{ id, input }` / `{ id }` | `ScriptManifest` |
+| `lines_reorder` | `{ episodeId, orderedIds[] }` | `ScriptManifest` |
+| `line_regenerate` | `{ id, input: { providerId?, model?, instructions? } }` | `ScriptManifest` |
+
+### Storyboard
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `storyboard_get` | `{ episodeId }` | `StoryboardResult` (`shots` avec scène, start/end/duration, prompt, imagePath, needsRegeneration, cropFocusX/Y) |
+| `storyboard_generate` | `{ episodeId }` | `StoryboardResult` (`N = ceil(durée / 3600 ms)`) |
+| `storyboard_update_shot` | `{ shotId, input: { description?, prompt?, cropFocusX?, cropFocusY? } }` | `StoryboardResult` |
+| `storyboard_regenerate_prompt` | `{ shotId }` | `StoryboardResult` |
+| `storyboard_regenerate_image` | `{ shotId, input: { providerId?, model?, inputReferences?, resolution? } }` | `StoryboardResult` (asset image dans `media/img/storyboard/`) |
+
 ## Services front
 
 - `src/lib/ipc/projects.ts` : `listProjects`, `getProject`, `createProject`, `updateProject`, `deleteProject`, `duplicateProject`, `exportProjectZip`, `importProjectZip`, `cleanupProjectOrphans`, `setProjectProvider`.
@@ -161,10 +198,11 @@ Les réponses de médias ne contiennent jamais les octets bruts : uniquement che
 - `src/lib/ipc/providers.ts` : CRUD providers, gestion clés (masquées), test de connexion, listing modèles, génération texte.
 - `src/lib/ipc/styles.ts` : styles, lieux, construction de prompt.
 - `src/lib/ipc/media.ts` : profils de voix, catalogue TTS, synthèse vocale, génération d'images.
-- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`.
+- `src/lib/ipc/bible.ts`, `script.ts`, `storyboard.ts` : bible/personnages, scénario, storyboard.
+- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`.
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (36 tests) couvre migrations, stockage/export/import, validation, jobs (parallélisme, annulation, retry, reprise), diagnostic binaires, providers (CRUD, `genai` + `ServiceTargetResolver`, fallback, test `/models`, absence de clé dans les exports), presets/prompts (cohérence personnages), TTS (cache, payload, durée ffprobe) et images (6 images concurrentes ≤3, retry 5xx, cache, non-retry 402, OpenRouter `/images`).
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (43 tests + 1 smoke ignoré) couvre migrations, stockage/export/import, validation, jobs (parallélisme, annulation, retry, reprise), diagnostic binaires, providers (CRUD, `genai` + `ServiceTargetResolver`, fallback, test `/models`, absence de clé dans les exports), presets/prompts (cohérence personnages), TTS (cache, payload, durée ffprobe), images (6 images concurrentes ≤3, retry 5xx, cache, non-retry 402, OpenRouter `/images`), bible, découpage LLM 1800 mots → 6 épisodes, édition/réordonnancement, storyboard (durées réelles, mapping scène/image/durée, invalidation et regénération d'image).
 - Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.

@@ -9,7 +9,8 @@ Le projet est **local-first** : les projets, médias et l'état de l'application
 - **Phase 0 — Cadrage & architecture** : terminée.
 - **Phase 1 — Fondations Tauri** : terminée (stockage SQLite + fichiers, IPC typé, file de jobs persistante, sidecars ffmpeg).
 - **Phase 2 — Fournisseurs IA** : terminée (`genai` + profils OpenAI-like, clés dans le keyring OS + fallback env, presets de styles/prompts cohérents, TTS français `/audio/speech`, génération d'images avec cache/retries/concurrence 3).
-- **Phases suivantes** : moteur narratif/storyboard, production média, montage, UI studio, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
+- **Phase 3 — Moteur narratif & storyboard** : terminée (bible projet personnages/lieux/ton/époque/palette, découpage LLM en épisodes/scènes/lignes, storyboard `ceil(durée/3,6 s)` avec mapping scène→image→durée, édition manuelle auto-sauvegardée, regénération ligne/prompt/image, focus de recadrage 9:16, invalidation des images lors des changements de bible).
+- **Phases suivantes** : production média, montage, UI studio avancée, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 Documentation :
 
@@ -121,5 +122,6 @@ scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 ```
 
 - Données : `story-creator.db` + `projects/<id>/` (`manifest.json`, `media/img`, `media/audio`, `out`, `cache`) dans le dossier app data.
+- Écran `/studio` : création/selection de projet, texte source, bible (personnages, lieux, ton, époque, palette, style), scénario éditable (épisodes/scènes/lignes, réordonnancement, ajout/suppression, regénération LLM d'une ligne) et storyboard par épisode (mapping scène→image→durée, prompts éditables, regénération prompt/image, focus de recadrage 9:16, indicateur « image à regénérer »).
 - Écran `/settings` : fournisseurs IA + clés masquées + test de connexion, styles, voix off, diagnostic ffmpeg/ffprobe et chemins personnalisés.
 - DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.

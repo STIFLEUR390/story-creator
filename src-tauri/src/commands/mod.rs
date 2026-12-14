@@ -1,6 +1,9 @@
+pub mod bible;
 pub mod jobs;
 pub mod media;
 pub mod projects;
 pub mod providers;
+pub mod script;
 pub mod settings;
+pub mod storyboard;
 pub mod styles;

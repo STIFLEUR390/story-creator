@@ -9,6 +9,7 @@ use crate::models::{
     TtsVoiceOption, UpdateLocationInput, UpdateStylePresetInput, UpdateVoiceProfileInput,
     VoiceProfile,
 };
+use crate::prompts;
 use crate::providers;
 
 fn now() -> String {
@@ -131,6 +132,7 @@ pub fn update_style(
         "UPDATE style_presets SET name = ?1, description = ?2, prompt_prefix = ?3, prompt_suffix = ?4, updated_at = ?5 WHERE id = ?6",
         params![name, description, prompt_prefix, prompt_suffix, now(), id],
     )?;
+    prompts::refresh_all_project_storyboard_prompts(connection)?;
     get_style(connection, id)
 }
 
@@ -142,6 +144,7 @@ pub fn delete_style(connection: &Connection, id: &str) -> ApiResult<()> {
         ));
     }
     connection.execute("DELETE FROM style_presets WHERE id = ?1", params![id])?;
+    prompts::refresh_all_project_storyboard_prompts(connection)?;
     Ok(())
 }
 
@@ -210,6 +213,7 @@ pub fn create_location(connection: &Connection, input: CreateLocationInput) -> A
         "INSERT INTO locations (id, project_id, name, description, visual_markers, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
         params![id, input.project_id, name, description, visual_markers, timestamp],
     )?;
+    prompts::refresh_project_storyboard_prompts(connection, &input.project_id)?;
     get_location(connection, &id)
 }
 
@@ -235,12 +239,14 @@ pub fn update_location(
         "UPDATE locations SET name = ?1, description = ?2, visual_markers = ?3, updated_at = ?4 WHERE id = ?5",
         params![name, description, visual_markers, now(), id],
     )?;
+    prompts::refresh_project_storyboard_prompts(connection, &current.project_id)?;
     get_location(connection, id)
 }
 
 pub fn delete_location(connection: &Connection, id: &str) -> ApiResult<()> {
-    get_location(connection, id)?;
+    let location = get_location(connection, id)?;
     connection.execute("DELETE FROM locations WHERE id = ?1", params![id])?;
+    prompts::refresh_project_storyboard_prompts(connection, &location.project_id)?;
     Ok(())
 }
 

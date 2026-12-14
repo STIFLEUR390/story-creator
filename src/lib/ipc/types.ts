@@ -13,6 +13,9 @@ export type Project = {
   platformPresetId: string | null
   voiceProfileId: string | null
   providerId: string | null
+  tone: string | null
+  era: string | null
+  palette: string | null
   createdAt: string
   updatedAt: string
 }
@@ -29,6 +32,9 @@ export type UpdateProjectInput = {
   description?: string | null
   language?: string | null
   sourceText?: string | null
+  tone?: string | null
+  era?: string | null
+  palette?: string | null
 }
 
 export type CleanupReport = {
@@ -349,6 +355,175 @@ export type ImageBatchItem = {
 
 export type ImageBatchResult = {
   items: ImageBatchItem[]
+}
+
+export type Character = {
+  id: string
+  projectId: string
+  name: string
+  description: string | null
+  visualMarkers: string | null
+  voiceProfileId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateCharacterInput = {
+  projectId: string
+  name: string
+  description?: string | null
+  visualMarkers?: string | null
+  voiceProfileId?: string | null
+}
+
+export type UpdateCharacterInput = {
+  name?: string | null
+  description?: string | null
+  visualMarkers?: string | null
+  voiceProfileId?: string | null
+}
+
+export type UpdateProjectBibleInput = {
+  tone?: string | null
+  era?: string | null
+  palette?: string | null
+  stylePresetId?: string | null
+}
+
+export type ProjectBible = {
+  project: Project
+  stylePreset: StylePreset | null
+  characters: Character[]
+  locations: Location[]
+}
+
+export type ScriptLine = {
+  id: string
+  episodeId: string
+  sceneId: string | null
+  position: number
+  text: string
+  speakerCharacterId: string | null
+  speakerName: string | null
+  audioAssetId: string | null
+  audioPath: string | null
+  durationMs: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type ScriptScene = {
+  id: string
+  episodeId: string
+  position: number
+  title: string
+  description: string | null
+  imagePrompt: string | null
+  lines: ScriptLine[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type ScriptEpisode = {
+  id: string
+  projectId: string
+  number: number
+  title: string
+  summary: string | null
+  estimatedDurationMs: number
+  scenes: ScriptScene[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type ScriptManifest = {
+  projectId: string
+  episodes: ScriptEpisode[]
+}
+
+export type ScriptSplitInput = {
+  projectId: string
+  text?: string | null
+  providerId?: string | null
+  model?: string | null
+}
+
+export type UpdateEpisodeInput = {
+  title?: string | null
+  summary?: string | null
+}
+
+export type CreateSceneInput = {
+  episodeId: string
+  title: string
+  description?: string | null
+}
+
+export type UpdateSceneInput = {
+  title?: string | null
+  description?: string | null
+}
+
+export type CreateLineInput = {
+  episodeId: string
+  sceneId?: string | null
+  text: string
+  speakerCharacterId?: string | null
+}
+
+export type UpdateLineInput = {
+  text?: string | null
+  sceneId?: string | null
+  speakerCharacterId?: string | null
+}
+
+export type RegenerateLineInput = {
+  providerId?: string | null
+  model?: string | null
+  instructions?: string | null
+}
+
+export type StoryboardShot = {
+  id: string
+  episodeId: string
+  sceneId: string | null
+  sceneTitle: string | null
+  position: number
+  startMs: number
+  endMs: number
+  durationMs: number
+  description: string
+  prompt: string
+  promptHash: string
+  imageAssetId: string | null
+  imagePath: string | null
+  imageGeneratedPromptHash: string | null
+  needsRegeneration: boolean
+  cropFocusX: number
+  cropFocusY: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type StoryboardResult = {
+  episodeId: string
+  totalDurationMs: number
+  imageCount: number
+  shots: StoryboardShot[]
+}
+
+export type UpdateShotInput = {
+  description?: string | null
+  prompt?: string | null
+  cropFocusX?: number | null
+  cropFocusY?: number | null
+}
+
+export type RegenerateShotImageInput = {
+  providerId?: string | null
+  model?: string | null
+  inputReferences?: string[] | null
+  resolution?: string | null
 }
 
 export const JOB_UPDATED_EVENT = "job://updated"

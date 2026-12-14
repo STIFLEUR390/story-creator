@@ -9,8 +9,13 @@ import {
   duplicateProject as duplicateProjectIpc,
   listProjects,
   setProjectProvider as setProjectProviderIpc,
+  updateProject as updateProjectIpc,
 } from "@/lib/ipc/projects"
-import type { CreateProjectInput, Project } from "@/lib/ipc/types"
+import type {
+  CreateProjectInput,
+  Project,
+  UpdateProjectInput,
+} from "@/lib/ipc/types"
 
 export function useProjects() {
   const [projects, setProjects] = useState<Project[]>([])
@@ -82,12 +87,22 @@ export function useProjects() {
     [refresh]
   )
 
+  const updateProject = useCallback(
+    async (id: string, input: UpdateProjectInput) => {
+      const project = await updateProjectIpc(id, input)
+      await refresh()
+      return project
+    },
+    [refresh]
+  )
+
   return {
     projects,
     loading,
     error,
     refresh,
     createProject,
+    updateProject,
     duplicateProject,
     deleteProject,
     setProvider,

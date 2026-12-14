@@ -37,7 +37,10 @@ pub fn project_update(
     state: State<'_, AppState>,
 ) -> ApiResult<Project> {
     let connection = lock_db(&state)?;
-    storage::update_project(&connection, &state.paths, &id, input)
+    let project = storage::update_project(&connection, &state.paths, &id, input)?;
+    crate::prompts::refresh_project_storyboard_prompts(&connection, &id)?;
+    storage::sync_project_manifest(&connection, &state.paths, &id)?;
+    Ok(project)
 }
 
 #[tauri::command]

@@ -11,6 +11,20 @@ export function SiteHeader() {
           className="mx-2 h-4 data-vertical:self-auto"
         />
         <h1 className="text-base font-medium">Documents</h1>
+        <div className="ml-auto flex items-center gap-2 pr-2">
+          <a
+            href="/studio"
+            className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-sm font-medium hover:bg-muted"
+          >
+            Studio
+          </a>
+          <a
+            href="/settings"
+            className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-sm font-medium hover:bg-muted"
+          >
+            Réglages
+          </a>
+        </div>
       </div>
     </header>
   )

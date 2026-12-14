@@ -1,4 +1,5 @@
 mod ai_http;
+mod bible;
 mod binaries;
 mod commands;
 mod db;
@@ -9,10 +10,12 @@ mod models;
 mod presets;
 mod prompts;
 mod providers;
+mod script;
 mod secrets;
 mod seed;
 mod state;
 mod storage;
+mod storyboard;
 mod tts;
 
 use std::sync::{Arc, Mutex};
@@ -149,6 +152,30 @@ pub fn run() {
             commands::media::tts_list_voices,
             commands::media::media_synthesize_speech,
             commands::media::media_generate_images,
+            commands::bible::project_bible_get,
+            commands::bible::project_bible_update,
+            commands::bible::characters_list,
+            commands::bible::character_create,
+            commands::bible::character_update,
+            commands::bible::character_delete,
+            commands::script::script_get,
+            commands::script::script_split_text,
+            commands::script::episode_update,
+            commands::script::episodes_reorder,
+            commands::script::scene_create,
+            commands::script::scene_update,
+            commands::script::scene_delete,
+            commands::script::scenes_reorder,
+            commands::script::line_create,
+            commands::script::line_update,
+            commands::script::line_delete,
+            commands::script::lines_reorder,
+            commands::script::line_regenerate,
+            commands::storyboard::storyboard_get,
+            commands::storyboard::storyboard_generate,
+            commands::storyboard::storyboard_update_shot,
+            commands::storyboard::storyboard_regenerate_prompt,
+            commands::storyboard::storyboard_regenerate_image,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
