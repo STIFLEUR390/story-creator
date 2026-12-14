@@ -41,3 +41,7 @@ export function importProjectZip(zipPath: string) {
 export function cleanupProjectOrphans() {
   return invokeCommand<CleanupReport>("project_cleanup_orphans")
 }
+
+export function setProjectProvider(id: string, providerId: string | null) {
+  return invokeCommand<Project>("project_set_provider", { id, providerId })
+}

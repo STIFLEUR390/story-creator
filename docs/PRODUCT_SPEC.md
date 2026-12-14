@@ -81,7 +81,7 @@ Validation avant poursuite : les réglages minimaux (plateforme, style, voix) so
 - Médias stockés en fichiers dans `projects/<projectId>/` : `manifest.json`, `media/img`, `media/audio`, `out`, `cache`.
 - Les chemins stockés sont relatifs au dossier projet pour rester portables entre machines et systèmes d'exploitation.
 - Le manifeste JSON versionné contient les métadonnées du projet ; l'export zip embarque le manifeste et les médias, jamais les clés API ni le cache.
-- Les configurations fournisseurs ne contiennent pas de secrets : les clés sont stockées dans le keyring OS (Phase 2) et peuvent être surchargées par variables d'environnement en développement.
+- Les configurations fournisseurs ne contiennent pas de secrets : les clés sont stockées dans le keyring OS et peuvent être surchargées par variables d'environnement en développement.
 
 ## 5. Gestion des jobs longs et des erreurs
 

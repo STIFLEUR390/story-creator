@@ -19,6 +19,7 @@ const MAX_NAME_LENGTH: usize = 200;
 
 #[derive(Debug, Clone)]
 pub struct StoragePaths {
+    pub app_data_dir: PathBuf,
     pub db_path: PathBuf,
     pub projects_dir: PathBuf,
 }
@@ -28,11 +29,28 @@ impl StoragePaths {
         Self {
             db_path: app_data_dir.join("story-creator.db"),
             projects_dir: app_data_dir.join("projects"),
+            app_data_dir,
         }
     }
 
     pub fn project_dir(&self, project_id: &str) -> PathBuf {
         self.projects_dir.join(project_id)
+    }
+
+    pub fn cache_dir(&self, project_id: Option<&str>, subdir: &str) -> PathBuf {
+        match project_id {
+            Some(project_id) => self.project_dir(project_id).join("cache").join(subdir),
+            None => self.app_data_dir.join("cache").join(subdir),
+        }
+    }
+
+    pub fn cache_relative_path(
+        &self,
+        project_id: Option<&str>,
+        subdir: &str,
+        file_name: &str,
+    ) -> Option<String> {
+        project_id.map(|_| format!("cache/{subdir}/{file_name}"))
     }
 }
 
@@ -41,6 +59,7 @@ impl StoragePaths {
 pub struct ProjectData {
     pub voice_profiles: Vec<serde_json::Value>,
     pub episodes: Vec<serde_json::Value>,
+    pub locations: Vec<serde_json::Value>,
     pub characters: Vec<serde_json::Value>,
     pub assets: Vec<serde_json::Value>,
     pub scenes: Vec<serde_json::Value>,
@@ -122,6 +141,11 @@ fn query_project_data(connection: &Connection, project_id: &str) -> ApiResult<Pr
         episodes: query_json_rows(
             connection,
             "SELECT * FROM episodes WHERE project_id = ?1 ORDER BY number",
+            &[&project_id],
+        )?,
+        locations: query_json_rows(
+            connection,
+            "SELECT * FROM locations WHERE project_id = ?1 ORDER BY created_at",
             &[&project_id],
         )?,
         characters: query_json_rows(
@@ -306,6 +330,31 @@ fn insert_project_data(
         )?;
     }
 
+    for row in &data.locations {
+        insert_row(
+            connection,
+            "locations",
+            &[
+                "id",
+                "project_id",
+                "name",
+                "description",
+                "visual_markers",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                SqlValue::Text(Uuid::new_v4().to_string()),
+                SqlValue::Text(project_id.to_string()),
+                SqlValue::Text(json_string(row, "name")),
+                to_sql(json_optional_string(row, "description")),
+                to_sql(json_optional_string(row, "visualMarkers")),
+                SqlValue::Text(json_string(row, "createdAt")),
+                SqlValue::Text(json_string(row, "updatedAt")),
+            ],
+        )?;
+    }
+
     for row in &data.characters {
         let old_id = json_string(row, "id");
         let voice_profile_id = map_id(
@@ -477,12 +526,15 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         style_preset_id: row.get(5)?,
         platform_preset_id: row.get(6)?,
         voice_profile_id: row.get(7)?,
-        created_at: row.get(8)?,
-        updated_at: row.get(9)?,
+        provider_id: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
     })
 }
 
-const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, created_at, updated_at";
+const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, created_at, updated_at";
+
+const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
 
 fn validate_project_name(name: &str) -> ApiResult<String> {
     let trimmed = name.trim();
@@ -581,12 +633,13 @@ pub fn create_project(
         style_preset_id: None,
         platform_preset_id: None,
         voice_profile_id: None,
+        provider_id: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
 
     connection.execute(
-        "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        INSERT_PROJECT_SQL,
         params![
             project.id,
             project.name,
@@ -596,6 +649,7 @@ pub fn create_project(
             project.style_preset_id,
             project.platform_preset_id,
             project.voice_profile_id,
+            project.provider_id,
             project.created_at,
             project.updated_at
         ],
@@ -638,6 +692,44 @@ pub fn update_project(
             project.updated_at,
             project.id
         ],
+    )?;
+    write_manifest(connection, paths, &project)?;
+    Ok(project)
+}
+
+pub fn set_project_provider(
+    connection: &Connection,
+    paths: &StoragePaths,
+    id: &str,
+    provider_id: Option<String>,
+) -> ApiResult<Project> {
+    let mut project = get_project(connection, id)?;
+    if let Some(provider_id) = provider_id.as_deref() {
+        let provider_id = provider_id.trim();
+        if provider_id.is_empty() {
+            project.provider_id = None;
+        } else {
+            let exists: Option<String> = connection
+                .query_row(
+                    "SELECT id FROM provider_configs WHERE id = ?1",
+                    params![provider_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_none() {
+                return Err(ApiError::not_found(format!(
+                    "Provider '{provider_id}' not found"
+                )));
+            }
+            project.provider_id = Some(provider_id.to_string());
+        }
+    } else {
+        project.provider_id = None;
+    }
+    project.updated_at = now();
+    connection.execute(
+        "UPDATE projects SET provider_id = ?1, updated_at = ?2 WHERE id = ?3",
+        params![project.provider_id, project.updated_at, project.id],
     )?;
     write_manifest(connection, paths, &project)?;
     Ok(project)
@@ -699,12 +791,13 @@ pub fn duplicate_project(
         style_preset_id: source.style_preset_id.clone(),
         platform_preset_id: source.platform_preset_id.clone(),
         voice_profile_id: None,
+        provider_id: source.provider_id.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
 
     connection.execute(
-        "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        INSERT_PROJECT_SQL,
         params![
             duplicate.id,
             duplicate.name,
@@ -714,6 +807,7 @@ pub fn duplicate_project(
             duplicate.style_preset_id,
             duplicate.platform_preset_id,
             duplicate.voice_profile_id,
+            duplicate.provider_id,
             duplicate.created_at,
             duplicate.updated_at
         ],
@@ -868,6 +962,7 @@ pub fn import_project_zip(
         style_preset_id: None,
         platform_preset_id: None,
         voice_profile_id: None,
+        provider_id: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -906,7 +1001,7 @@ pub fn import_project_zip(
 
     let insert_result = (|| -> ApiResult<()> {
         connection.execute(
-            "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            INSERT_PROJECT_SQL,
             params![
                 project.id,
                 project.name,
@@ -916,6 +1011,7 @@ pub fn import_project_zip(
                 project.style_preset_id,
                 project.platform_preset_id,
                 project.voice_profile_id,
+                project.provider_id,
                 project.created_at,
                 project.updated_at
             ],
@@ -1225,6 +1321,12 @@ mod tests {
             .unwrap();
         connection
             .execute(
+                "INSERT INTO locations (id, project_id, name, description, created_at, updated_at) VALUES ('loc-1', ?1, 'Village', 'Au bord du fleuve', ?2, ?2)",
+                params![project.id, timestamp],
+            )
+            .unwrap();
+        connection
+            .execute(
                 "INSERT INTO characters (id, project_id, name, voice_profile_id, created_at, updated_at) VALUES ('char-1', ?1, 'Héros', 'vp-1', ?2, ?2)",
                 params![project.id, timestamp],
             )
@@ -1259,6 +1361,7 @@ mod tests {
         assert_ne!(duplicate.voice_profile_id.as_deref(), Some("vp-1"));
         let duplicate_data = query_project_data(&connection, &duplicate.id).unwrap();
         assert_eq!(duplicate_data.episodes.len(), 1);
+        assert_eq!(duplicate_data.locations.len(), 1);
         assert_eq!(duplicate_data.scenes.len(), 1);
         assert_eq!(duplicate_data.lines.len(), 1);
         assert_eq!(duplicate_data.voice_profiles.len(), 1);
@@ -1274,6 +1377,7 @@ mod tests {
         let imported = import_project_zip(&connection, &paths, &archive_str).unwrap();
         let imported_data = query_project_data(&connection, &imported.id).unwrap();
         assert_eq!(imported_data.episodes.len(), 1);
+        assert_eq!(imported_data.locations.len(), 1);
         assert_eq!(imported_data.characters.len(), 1);
         assert_eq!(imported_data.lines.len(), 1);
         assert_eq!(imported.voice_profile_id.is_some(), true);

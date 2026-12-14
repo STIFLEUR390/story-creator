@@ -1,11 +1,19 @@
+mod ai_http;
 mod binaries;
 mod commands;
 mod db;
 mod error;
+mod images;
 mod jobs;
 mod models;
+mod presets;
+mod prompts;
+mod providers;
+mod secrets;
+mod seed;
 mod state;
 mod storage;
+mod tts;
 
 use std::sync::{Arc, Mutex};
 
@@ -82,7 +90,13 @@ pub fn run() {
                 log::error!("failed to recover jobs: {error}");
             }
 
-            app.manage(AppState { db, paths, jobs });
+            let http = ai_http::ai_http_client()?;
+            app.manage(AppState {
+                db,
+                paths,
+                jobs,
+                http,
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -96,6 +110,7 @@ pub fn run() {
             commands::projects::project_export_zip,
             commands::projects::project_import_zip,
             commands::projects::project_cleanup_orphans,
+            commands::projects::project_set_provider,
             commands::jobs::jobs_list,
             commands::jobs::job_get,
             commands::jobs::job_logs,
@@ -106,6 +121,34 @@ pub fn run() {
             commands::settings::settings_delete,
             commands::settings::settings_binaries_diagnostic,
             commands::settings::settings_set_binary_path,
+            commands::providers::providers_list,
+            commands::providers::provider_get,
+            commands::providers::provider_create,
+            commands::providers::provider_update,
+            commands::providers::provider_delete,
+            commands::providers::provider_set_default,
+            commands::providers::provider_set_api_key,
+            commands::providers::provider_delete_api_key,
+            commands::providers::provider_test_connection,
+            commands::providers::provider_list_models,
+            commands::providers::provider_generate_text,
+            commands::styles::style_presets_list,
+            commands::styles::style_preset_get,
+            commands::styles::style_preset_create,
+            commands::styles::style_preset_update,
+            commands::styles::style_preset_delete,
+            commands::styles::locations_list,
+            commands::styles::location_create,
+            commands::styles::location_update,
+            commands::styles::location_delete,
+            commands::styles::prompt_build_image,
+            commands::media::voice_profiles_list,
+            commands::media::voice_profile_create,
+            commands::media::voice_profile_update,
+            commands::media::voice_profile_delete,
+            commands::media::tts_list_voices,
+            commands::media::media_synthesize_speech,
+            commands::media::media_generate_images,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

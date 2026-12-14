@@ -12,7 +12,7 @@ Application desktop Tauri 2 : front Astro 7 + React 19 + Tailwind/shadcn, backen
 | `src/components/` | UI React (dashboard existant, diagnostic Réglages). |
 | `src/lib/tauri.ts` | `trackedInvoke` / `trackedEmit` : seul point d'appel Tauri, journalisé dans le DebugPanel. |
 | `src/lib/ipc/` | Contrat IPC côté front : types miroir, client et services par domaine (`projects.ts`, `jobs.ts`, `settings.ts`). |
-| `src/hooks/` | Hooks typés consommant les services IPC (`use-projects`, `use-jobs`, `use-binaries-diagnostic`). |
+| `src/hooks/` | Hooks typés consommant les services IPC (`use-projects`, `use-jobs`, `use-binaries-diagnostic`, `use-providers`, `use-style-presets`, `use-voice-profiles`). |
 
 Règle : aucun composant n'appelle `invoke` directement ; il passe par un service de `src/lib/ipc/`.
 
@@ -21,20 +21,28 @@ Règle : aucun composant n'appelle `invoke` directement ; il passe par un servic
 | Module | Rôle |
 | --- | --- |
 | `lib.rs` | Démarrage Tauri : ouverture DB/migrations, montage `AppState`, reprise des jobs, enregistrement des commandes. |
-| `state.rs` | `AppState` partagé : connexion SQLite (`Arc<Mutex<Connection>>`), chemins de stockage, `JobManager`. |
-| `db.rs` | Ouverture SQLite, `PRAGMA foreign_keys`, migrations versionnées (`user_version`). |
-| `storage.rs` | Projets, arborescence projet, manifeste JSON, export/import zip, nettoyage des orphelins, settings clé/valeur. |
+| `state.rs` | `AppState` partagé : connexion SQLite (`Arc<Mutex<Connection>>`), chemins de stockage, `JobManager`, client HTTP `reqwest`. |
+| `db.rs` | Ouverture SQLite, `PRAGMA foreign_keys`, migrations versionnées (`user_version`), seed initial. |
+| `seed.rs` | Seed unique et idempotent des providers (FreeLLMAPI priorité 10, OpenRouter priorité 20), styles, plateformes et voix françaises. |
+| `storage.rs` | Projets, arborescence projet, manifeste JSON, export/import zip, nettoyage des orphelins, settings clé/valeur, chemins de cache. |
 | `jobs.rs` | File de jobs persistante, pool de workers, progression, logs, annulation, retry, reprise au démarrage. |
-| `binaries.rs` | Résolution et diagnostic des sidecars ffmpeg/ffprobe (versions, encodeurs H.264). |
-| `models.rs` | Types serde partagés (`Project`, `Job`, `JobLog`, `BinariesDiagnostic`, etc.). |
+| `binaries.rs` | Résolution et diagnostic des sidecars ffmpeg/ffprobe (versions, encodeurs H.264) et mesure de durée audio ffprobe. |
+| `secrets.rs` | Clés API dans le keyring OS + fallback `STORY_CREATOR_API_KEY_<ID>` en développement, sans cache. |
+| `providers.rs` | Profils OpenAI-like, test de connexion/validation des modèles, texte via `genai` + `ServiceTargetResolver`, fallback par priorité. |
+| `presets.rs` | CRUD styles, lieux, profils de voix ; catalogue de voix TTS françaises. |
+| `prompts.rs` | Constructeur de prompt d'image cohérent (style + personnages + lieux + contraintes). |
+| `images.rs` | Génération d'images `/images` (OpenRouter) et `/images/generations` (OpenAI-compatible), cache, retries/backoff, concurrence 3. |
+| `tts.rs` | Synthèse `/audio/speech`, cache `cache/tts` par hash, durée exacte ffprobe, fallback providers. |
+| `ai_http.rs` | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx). |
+| `models.rs` | Types serde partagés (`Project`, `Job`, `ProviderConfig`, `StylePreset`, `TtsSynthesizeResult`, etc.). |
 | `error.rs` | `ApiError { code, message }` sérialisable pour toutes les commandes. |
-| `commands/` | Commandes Tauri par domaine (`projects`, `jobs`, `settings`) avec validation des entrées. |
+| `commands/` | Commandes Tauri par domaine (`projects`, `jobs`, `settings`, `providers`, `styles`, `media`) avec validation des entrées. |
 
-Domaines IPC prévus par la roadmap : `projects`, `providers`, `script`, `storyboard`, `media`, `render`, `settings`. Les commandes des phases ultérieures viendront s'ajouter dans `commands/` en respectant le même contrat (`docs/IPC.md`).
+Domaines IPC : `projects`, `providers`, `styles`, `media`, `settings` sont implémentés ; `script`, `storyboard`, `render` arrivent aux phases suivantes (`docs/IPC.md`).
 
 ### Dépendances Rust principales
 
-`tauri` 2, `rusqlite` (SQLite bundlé), `serde`/`serde_json`, `zip`, `uuid`, `chrono`, `log` + `tauri-plugin-log`.
+`tauri` 2, `rusqlite` (SQLite bundlé), `serde`/`serde_json`, `zip`, `uuid`, `chrono`, `genai` (texte/JSON structuré), `keyring` (clés OS), `reqwest` (images/TTS), `sha2`/`base64`, `tokio`/`futures`, `log` + `tauri-plugin-log`.
 
 ## 2. Stockage local-first
 
@@ -63,7 +71,7 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
 
 ### Migrations
 
-- Migrations SQL embarquées dans `src-tauri/migrations/` (ex. `0001_init.sql` pour la Phase 0/1).
+- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations`).
 - Tableau `MIGRATIONS` dans `db.rs` ; application dans une transaction par version et `PRAGMA user_version`.
 - Une base plus récente que l'application est refusée avec une erreur explicite.
 - Migrations idempotentes (relancer ne réapplique pas une version déjà appliquée).
@@ -91,6 +99,7 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
   "data": {
     "voiceProfiles": [],
     "episodes": [],
+    "locations": [],
     "characters": [],
     "assets": [],
     "scenes": [],
@@ -174,15 +183,24 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 - Un chemin configuré mais introuvable produit une erreur explicite (pas de fallback silencieux).
 - Diagnostic (`settings_binaries_diagnostic`) : présence, chemin, source, version de chaque binaire, encodeurs H.264 disponibles (`libx264`, `libopenh264`, `h264_vaapi`), champ `ready` et liste d'erreurs. Exposé dans `/settings`.
 
-## 7. Sécurité et robustesse
+## 7. Fournisseurs IA, clés et médias (Phase 2)
 
-- Validation côté Rust de toutes les entrées de commandes (noms non vides, tailles, outils connus, clés de réglages bornées).
+- **Profils fournisseurs** : `provider_configs` stocke `id`, `name`, `base_url`, `kind` (`openai-compatible` ou `openrouter`), `models_json` (listes `text`/`image`/`tts`), `capabilities_json`, `priority`, `enabled`, `is_default`. Profils seedés : `freellmapi` (`http://localhost:3001/v1`, priorité 10) puis `openrouter` (`https://openrouter.ai/api/v1`, priorité 20). Un projet peut fixer son provider via `projects.provider_id` ; l'ordre effectif est : provider préféré (requête/projet) puis providers activés par priorité croissante.
+- **Texte** : crate `genai` avec `ServiceTargetResolver` qui redirige chaque appel vers l'endpoint OpenAI-compatible du profil (adaptateur `OpenAI`), avec clé lue au moment de l'appel. Support des sorties structurées JSON via `JsonSchemaSpec` et fallback automatique sur le provider suivant en cas d'échec.
+- **Clés API** : `secrets.rs` utilise le keyring OS (service `story-creator`, entrée = id provider). Fallback dev : `STORY_CREATOR_API_KEY_<ID_PROVIDER>` (non alphanumériques → `_`). Aucun cache ; suppression keyring effective immédiatement. Les réponses IPC n'exposent que `hasApiKey`/`apiKeySource` ; le front masque les champs sensibles dans le DebugPanel.
+- **Images** : adaptateur OpenRouter `POST /images` (`aspect_ratio`, `resolution`, `response_format`, `input_references`) et adaptateur standard `POST /images/generations` (`size`, `response_format`, champ `image` pour les références). Lot jusqu'à 50 prompts, concurrence 3, retries/backoff sur 408/425/429/5xx et erreurs réseau, pas de retry sur 402, timeout 180 s, sauvegarde immédiate dans `cache/img` (projet ou app data), réutilisation du cache par hash (reprise des échecs).
+- **Voix off** : profils `voice_profiles` seedés en français (ElevenLabs, Gemini TTS, Azure MAI-Voice) + catalogue `tts_list_voices`. `POST /audio/speech` avec `model`, `input`, `voice`, `response_format` (`mp3`/`wav`/`pcm`/`opus`/`aac`/`flac`), `instructions`, `speed` ; cache `cache/tts` par hash texte+modèle+voix+paramètres ; durée exacte via ffprobe (traitement `s16le` pour `pcm`).
+- **Styles et cohérence** : 5 presets de styles intégrés (préfixe de style + suffixe anti-anachronisme/filigrane), CRUD styles/lieux, constructeur de prompt qui concatène de façon déterministe style + scène + fiches personnages + lieu + contraintes verticales 9:16 + suffixe.
+
+## 8. Sécurité et robustesse
+
+- Validation côté Rust de toutes les entrées de commandes (noms non vides, tailles, URL http(s), format d'image, outils connus, clés de réglages bornées).
 - Chemins d'archive contrôlés (pas de traversal), erreurs sérialisées `{ code, message }`.
-- Aucune clé API dans SQLite, les manifests ou les exports ; le stockage keyring OS arrive en Phase 2.
-- Écriture atomique des manifests ; rollback/suppression du dossier projet si l'import échoue ; transactions pour les migrations SQL.
+- Aucune clé API dans SQLite, les manifests ou les exports ; clés dans le keyring OS, fallback env documenté, redaction des arguments sensibles dans `trackedInvoke`/DebugPanel.
+- Écriture atomique des manifests et fichiers cache ; rollback/suppression du dossier projet si l'import échoue ; transactions pour les migrations SQL.
 
-## 8. Développement et vérification
+## 9. Développement et vérification
 
 - Prérequis : Bun ≥ 1.4, Node ≥ 22.23.4, Rust stable, dépendances système Tauri (Linux : `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`).
 - `bun install` puis `bun run fetch:ffmpeg` avant `bun run tauri dev`.
-- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (17 tests : migrations, stockage/export/import, jobs, binaires), `bun run lint`, `bun run typecheck`, `bun run build`.
+- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (36 tests : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images), `bun run lint`, `bun run typecheck`, `bun run build`.

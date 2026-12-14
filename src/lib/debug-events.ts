@@ -63,7 +63,10 @@ export function serializeError(error: unknown): SerializedError {
   }
 }
 
-export function serializeDebugValue(value: unknown): unknown {
+const SENSITIVE_KEY_PATTERN =
+  /(api[-_]?key|password|secret|token|authorization)/i
+
+function sanitizeDebugValue(value: unknown, depth: number): unknown {
   if (
     value === null ||
     value === undefined ||
@@ -81,11 +84,32 @@ export function serializeDebugValue(value: unknown): unknown {
     return serializeError(value)
   }
 
+  if (depth > 6) {
+    return "[TRUNCATED]"
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeDebugValue(entry, depth + 1))
+  }
+
   try {
+    if (typeof value === "object") {
+      const result: Record<string, unknown> = {}
+      for (const [key, entry] of Object.entries(value)) {
+        result[key] = SENSITIVE_KEY_PATTERN.test(key)
+          ? "[REDACTED]"
+          : sanitizeDebugValue(entry, depth + 1)
+      }
+      return result
+    }
     return JSON.parse(JSON.stringify(value))
   } catch {
     return String(value)
   }
+}
+
+export function serializeDebugValue(value: unknown): unknown {
+  return sanitizeDebugValue(value, 0)
 }
 
 export function emitDebugEvent(detail: DebugEvent) {
@@ -93,5 +117,7 @@ export function emitDebugEvent(detail: DebugEvent) {
     return
   }
 
-  window.dispatchEvent(new CustomEvent<DebugEvent>(DEBUG_EVENT_NAME, { detail }))
+  window.dispatchEvent(
+    new CustomEvent<DebugEvent>(DEBUG_EVENT_NAME, { detail })
+  )
 }

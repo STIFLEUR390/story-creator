@@ -12,6 +12,7 @@ export type Project = {
   stylePresetId: string | null
   platformPresetId: string | null
   voiceProfileId: string | null
+  providerId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -83,6 +84,271 @@ export type BinariesDiagnostic = {
   hardwareEncoders: H264Encoders
   ready: boolean
   errors: string[]
+}
+
+export type ProviderModels = {
+  text: string[]
+  image: string[]
+  tts: string[]
+}
+
+export type ProviderCapabilities = {
+  text: boolean
+  image: boolean
+  tts: boolean
+  vision: boolean
+}
+
+export type ProviderKind = "openai-compatible" | "openrouter"
+
+export type ProviderConfig = {
+  id: string
+  name: string
+  baseUrl: string
+  kind: ProviderKind
+  models: ProviderModels
+  capabilities: ProviderCapabilities
+  priority: number
+  enabled: boolean
+  isDefault: boolean
+  hasApiKey: boolean
+  apiKeySource: string | null
+  apiKeyError: string | null
+  envVar: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateProviderInput = {
+  id?: string | null
+  name: string
+  baseUrl: string
+  kind?: ProviderKind
+  models?: ProviderModels
+  capabilities?: ProviderCapabilities
+  priority?: number
+  enabled?: boolean
+  isDefault?: boolean
+}
+
+export type UpdateProviderInput = Partial<Omit<CreateProviderInput, "id">>
+
+export type ModelValidation = {
+  model: string
+  available: boolean
+}
+
+export type ProviderModelValidation = {
+  text: ModelValidation[]
+  image: ModelValidation[]
+  tts: ModelValidation[]
+}
+
+export type ProviderConnectionTest = {
+  ok: boolean
+  providerId: string
+  status: number | null
+  latencyMs: number
+  message: string
+  modelsCount: number
+  availableModels: string[]
+  validation: ProviderModelValidation
+}
+
+export type JsonSchemaSpec = {
+  name: string
+  description?: string | null
+  schema: unknown
+}
+
+export type ProviderTextRequest = {
+  projectId?: string | null
+  providerId?: string | null
+  model?: string | null
+  system?: string | null
+  prompt: string
+  jsonSchema?: JsonSchemaSpec | null
+  temperature?: number | null
+  maxTokens?: number | null
+}
+
+export type ProviderAttempt = {
+  providerId: string
+  model: string
+  ok: boolean
+  error: string | null
+}
+
+export type ProviderTextResponse = {
+  text: string
+  json: unknown | null
+  providerId: string
+  model: string
+  attempts: ProviderAttempt[]
+}
+
+export type StylePreset = {
+  id: string
+  name: string
+  description: string | null
+  promptPrefix: string
+  promptSuffix: string
+  isBuiltin: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateStylePresetInput = {
+  name: string
+  description?: string | null
+  promptPrefix: string
+  promptSuffix: string
+}
+
+export type UpdateStylePresetInput = Partial<CreateStylePresetInput>
+
+export type Location = {
+  id: string
+  projectId: string
+  name: string
+  description: string | null
+  visualMarkers: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateLocationInput = {
+  projectId: string
+  name: string
+  description?: string | null
+  visualMarkers?: string | null
+}
+
+export type UpdateLocationInput = {
+  name?: string | null
+  description?: string | null
+  visualMarkers?: string | null
+}
+
+export type PromptBuildInput = {
+  projectId: string
+  stylePresetId?: string | null
+  description: string
+  characterIds?: string[] | null
+  locationId?: string | null
+  extraInstructions?: string | null
+}
+
+export type PromptReference = {
+  id: string
+  name: string
+  fragment: string
+}
+
+export type PromptBuildResult = {
+  prompt: string
+  stylePresetId: string
+  styleName: string
+  characters: PromptReference[]
+  location: PromptReference | null
+}
+
+export type VoiceProfile = {
+  id: string
+  projectId: string | null
+  name: string
+  providerId: string | null
+  model: string | null
+  voice: string | null
+  language: string
+  instructions: string | null
+  params: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateVoiceProfileInput = {
+  projectId?: string | null
+  name: string
+  providerId?: string | null
+  model?: string | null
+  voice?: string | null
+  language?: string | null
+  instructions?: string | null
+  params?: Record<string, unknown> | null
+}
+
+export type UpdateVoiceProfileInput = Partial<
+  Omit<CreateVoiceProfileInput, "projectId">
+>
+
+export type TtsVoiceOption = {
+  id: string
+  label: string
+  language: string
+  family: string
+  modelHint: string
+  notes: string
+}
+
+export type TtsSynthesizeInput = {
+  projectId?: string | null
+  providerId?: string | null
+  voiceProfileId?: string | null
+  model?: string | null
+  voice?: string | null
+  language?: string | null
+  instructions?: string | null
+  text: string
+  responseFormat?: string | null
+  speed?: number | null
+}
+
+export type TtsSynthesizeResult = {
+  providerId: string
+  model: string
+  voice: string
+  format: string
+  path: string
+  relativePath: string | null
+  durationMs: number
+  bytes: number
+  cached: boolean
+  cacheKey: string
+}
+
+export type ImageBatchInput = {
+  projectId?: string | null
+  providerId?: string | null
+  model?: string | null
+  prompts: string[]
+  aspectRatio?: string | null
+  resolution?: string | null
+  responseFormat?: string | null
+  inputReferences?: string[] | null
+}
+
+export type ImageGenerationResult = {
+  prompt: string
+  providerId: string
+  model: string
+  path: string
+  relativePath: string | null
+  mimeType: string
+  bytes: number
+  cached: boolean
+  cacheKey: string
+}
+
+export type ImageBatchItem = {
+  prompt: string
+  ok: boolean
+  result: ImageGenerationResult | null
+  error: string | null
+}
+
+export type ImageBatchResult = {
+  items: ImageBatchItem[]
 }
 
 export const JOB_UPDATED_EVENT = "job://updated"

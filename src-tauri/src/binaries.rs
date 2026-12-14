@@ -3,6 +3,7 @@ use std::process::Command;
 
 use rusqlite::Connection;
 
+use crate::error::{ApiError, ApiResult};
 use crate::models::{BinariesDiagnostic, BinaryInfo, H264Encoders};
 use crate::storage::read_setting;
 
@@ -310,6 +311,65 @@ pub fn diagnose(connection: &Connection) -> BinariesDiagnostic {
         .and_then(|path| path.parent().map(Path::to_path_buf));
     let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
     diagnose_with(connection, exe_dir.as_deref(), Some(dev_dir.as_path()))
+}
+
+pub fn probe_audio_duration_ms(
+    connection: &Connection,
+    path: &Path,
+    format: &str,
+) -> ApiResult<i64> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
+    let resolved = resolve_binary(
+        connection,
+        BinaryKind::Ffprobe,
+        exe_dir.as_deref(),
+        Some(dev_dir.as_path()),
+    )
+    .map_err(|error| ApiError::new("FFPROBE_UNAVAILABLE", error))?;
+
+    let mut command = Command::new(&resolved.path);
+    command.arg("-v").arg("error");
+    if format.eq_ignore_ascii_case("pcm") {
+        command.args(["-f", "s16le", "-ar", "24000", "-ac", "1"]);
+    }
+    let output = command
+        .args([
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|error| {
+            ApiError::new(
+                "FFPROBE_ERROR",
+                format!("Impossible d'exécuter ffprobe: {error}"),
+            )
+        })?;
+    if !output.status.success() {
+        return Err(ApiError::new(
+            "FFPROBE_ERROR",
+            format!(
+                "ffprobe a échoué: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let seconds: f64 = raw
+        .parse()
+        .map_err(|_| ApiError::new("FFPROBE_ERROR", format!("Durée ffprobe illisible: '{raw}'")))?;
+    if !seconds.is_finite() || seconds < 0.0 {
+        return Err(ApiError::new(
+            "FFPROBE_ERROR",
+            format!("Durée ffprobe invalide: '{raw}'"),
+        ));
+    }
+    Ok((seconds * 1000.0).round() as i64)
 }
 
 #[cfg(test)]

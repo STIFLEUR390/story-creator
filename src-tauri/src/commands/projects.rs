@@ -73,3 +73,13 @@ pub fn project_cleanup_orphans(state: State<'_, AppState>) -> ApiResult<CleanupR
     let connection = lock_db(&state)?;
     storage::cleanup_orphans(&connection, &state.paths)
 }
+
+#[tauri::command]
+pub fn project_set_provider(
+    id: String,
+    provider_id: Option<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<Project> {
+    let connection = lock_db(&state)?;
+    storage::set_project_provider(&connection, &state.paths, &id, provider_id)
+}

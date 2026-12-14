@@ -15,9 +15,10 @@ Les erreurs ont toujours la forme :
 | projets / stockage | `project*`, `projects_*` | 1 (implémenté) |
 | jobs | `job*`, `jobs_*` | 1 (implémenté) |
 | réglages / binaires | `settings_*` | 1 (implémenté) |
-| fournisseurs | `provider_*` | 2 (planifié) |
+| fournisseurs | `provider*`, `providers_*` | 2 (implémenté) |
+| styles / prompts | `style_preset_*`, `location_*`, `prompt_build_image` | 2 (implémenté) |
+| médias (images, TTS, voix) | `media_*`, `voice_profile_*`, `tts_list_voices` | 2 (implémenté) |
 | scénario / storyboard | `script_*`, `storyboard_*`, `episode_*`, `scene_*`, `line_*` | 3 (planifié) |
-| médias | `media_*` | 4 (planifié) |
 | rendu | `render_*` | 5 (planifié) |
 
 ## Types
@@ -109,15 +110,61 @@ L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les co
 | `settings_binaries_diagnostic` | — | `BinariesDiagnostic` | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs. |
 | `settings_set_binary_path` | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic` | Vide/`null` efface le chemin personnalisé. |
 
+## Commandes implémentées (Phase 2)
+
+### Fournisseurs et clés API
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `providers_list` | — | `ProviderConfig[]` (sans clé : `hasApiKey`, `apiKeySource`, `envVar`) |
+| `provider_get` | `{ id }` | `ProviderConfig` |
+| `provider_create` | `{ input: { id?, name, baseUrl, kind?, models?, capabilities?, priority?, enabled?, isDefault? } }` | `ProviderConfig` |
+| `provider_update` | `{ id, input: { …champs optionnels } }` | `ProviderConfig` |
+| `provider_delete` | `{ id }` | `void` (supprime aussi la clé keyring) |
+| `provider_set_default` | `{ id }` | `ProviderConfig` |
+| `provider_set_api_key` | `{ providerId, apiKey }` | `ProviderConfig` (clé jamais renvoyée ; argument masqué dans le DebugPanel) |
+| `provider_delete_api_key` | `{ providerId }` | `ProviderConfig` |
+| `provider_test_connection` | `{ id }` | `ProviderConnectionTest` (GET `/models`, validation des modèles configurés) |
+| `provider_list_models` | `{ id }` | `string[]` |
+| `provider_generate_text` | `{ request: ProviderTextRequest }` | `ProviderTextResponse` (texte/JSON structuré via `genai`, fallback providers) |
+| `project_set_provider` | `{ id, providerId }` | `Project` |
+
+### Styles, lieux et prompts
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `style_presets_list` / `style_preset_get` | — / `{ id }` | `StylePreset[]` / `StylePreset` |
+| `style_preset_create` / `style_preset_update` / `style_preset_delete` | `{ input }` / `{ id, input }` / `{ id }` | `StylePreset` / `StylePreset` / `void` |
+| `locations_list` | `{ projectId? }` | `Location[]` |
+| `location_create` / `location_update` / `location_delete` | `{ input }` / `{ id, input }` / `{ id }` | `Location` / `Location` / `void` |
+| `prompt_build_image` | `{ input: { projectId, description, stylePresetId?, characterIds?, locationId?, extraInstructions? } }` | `PromptBuildResult` |
+
+Les presets intégrés peuvent être modifiés mais pas supprimés (`CONFLICT`).
+
+### Médias (voix off et images)
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `voice_profiles_list` | `{ projectId? }` | `VoiceProfile[]` |
+| `voice_profile_create` / `voice_profile_update` / `voice_profile_delete` | `{ input }` / `{ id, input }` / `{ id }` | `VoiceProfile` / `VoiceProfile` / `void` |
+| `tts_list_voices` | — | `TtsVoiceOption[]` |
+| `media_synthesize_speech` | `{ input: { projectId?, providerId?, voiceProfileId?, model?, voice?, language?, instructions?, text, responseFormat?, speed? } }` | `TtsSynthesizeResult` (chemin cache, `durationMs`, `cached`, `cacheKey`) |
+| `media_generate_images` | `{ input: { projectId?, providerId?, model?, prompts[], aspectRatio?, resolution?, responseFormat?, inputReferences?[] } }` | `ImageBatchResult` (items `ok/result/error`, cache, fallback) |
+
+Les réponses de médias ne contiennent jamais les octets bruts : uniquement chemins locaux/cache, tailles, durées et métadonnées. Les clés API ne figurent dans aucun retour IPC, événement ou export.
+
 ## Services front
 
-- `src/lib/ipc/projects.ts` : `listProjects`, `getProject`, `createProject`, `updateProject`, `deleteProject`, `duplicateProject`, `exportProjectZip`, `importProjectZip`, `cleanupProjectOrphans`.
+- `src/lib/ipc/projects.ts` : `listProjects`, `getProject`, `createProject`, `updateProject`, `deleteProject`, `duplicateProject`, `exportProjectZip`, `importProjectZip`, `cleanupProjectOrphans`, `setProjectProvider`.
 - `src/lib/ipc/jobs.ts` : `listJobs`, `getJob`, `getJobLogs`, `cancelJob`, `retryJob`.
 - `src/lib/ipc/settings.ts` : `getSetting`, `setSetting`, `deleteSetting`, `getBinariesDiagnostic`, `setBinaryPath`.
-- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`.
+- `src/lib/ipc/providers.ts` : CRUD providers, gestion clés (masquées), test de connexion, listing modèles, génération texte.
+- `src/lib/ipc/styles.ts` : styles, lieux, construction de prompt.
+- `src/lib/ipc/media.ts` : profils de voix, catalogue TTS, synthèse vocale, génération d'images.
+- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`.
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` couvre migrations, stockage/export/import, validation, jobs (parallélisme, annulation, retry, reprise) et diagnostic binaires.
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (36 tests) couvre migrations, stockage/export/import, validation, jobs (parallélisme, annulation, retry, reprise), diagnostic binaires, providers (CRUD, `genai` + `ServiceTargetResolver`, fallback, test `/models`, absence de clé dans les exports), presets/prompts (cohérence personnages), TTS (cache, payload, durée ffprobe) et images (6 images concurrentes ≤3, retry 5xx, cache, non-retry 402, OpenRouter `/images`).
 - Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
-- Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime).
+- Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.

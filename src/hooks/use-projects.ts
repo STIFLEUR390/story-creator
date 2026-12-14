@@ -8,6 +8,7 @@ import {
   deleteProject as deleteProjectIpc,
   duplicateProject as duplicateProjectIpc,
   listProjects,
+  setProjectProvider as setProjectProviderIpc,
 } from "@/lib/ipc/projects"
 import type { CreateProjectInput, Project } from "@/lib/ipc/types"
 
@@ -73,6 +74,14 @@ export function useProjects() {
     [refresh]
   )
 
+  const setProvider = useCallback(
+    async (id: string, providerId: string | null) => {
+      await setProjectProviderIpc(id, providerId)
+      await refresh()
+    },
+    [refresh]
+  )
+
   return {
     projects,
     loading,
@@ -81,5 +90,6 @@ export function useProjects() {
     createProject,
     duplicateProject,
     deleteProject,
+    setProvider,
   }
 }

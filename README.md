@@ -8,7 +8,8 @@ Le projet est **local-first** : les projets, médias et l'état de l'application
 
 - **Phase 0 — Cadrage & architecture** : terminée.
 - **Phase 1 — Fondations Tauri** : terminée (stockage SQLite + fichiers, IPC typé, file de jobs persistante, sidecars ffmpeg).
-- **Phases suivantes** : fournisseurs IA, moteur narratif/storyboard, production média, montage, UI studio, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
+- **Phase 2 — Fournisseurs IA** : terminée (`genai` + profils OpenAI-like, clés dans le keyring OS + fallback env, presets de styles/prompts cohérents, TTS français `/audio/speech`, génération d'images avec cache/retries/concurrence 3).
+- **Phases suivantes** : moteur narratif/storyboard, production média, montage, UI studio, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 Documentation :
 
@@ -58,28 +59,42 @@ Le projet utilise une API **compatible OpenAI**. Deux fournisseurs sont prévus,
 ### 1. Priorité — passerelle locale FreeLLMAPI (compatible OpenAI)
 
 - **Base URL** : `http://localhost:3001/v1`
-- **Clé** : clé unifiée `freellmapi-…` récupérée dans la page **Keys** du dashboard (stockée dans le keyring OS à partir de la Phase 2, jamais dans les projets, exports ou logs).
+- **Clé** : clé unifiée `freellmapi-…` récupérée dans la page **Keys** du dashboard. Elle est saisie dans **Réglages → Fournisseurs IA** (champ masqué) et stockée dans le **keyring OS** ; jamais dans les projets, exports, base SQLite, logs ou DebugPanel.
 - **Modèle par défaut** : `auto` (suit la chaîne de fallback active de la passerelle). On peut aussi forcer un profil : `auto:smart`, `auto:fast`, `auto:cheap`, `auto:reliable`, `auto:balanced`, ou `auto:<nom-du-profil>`.
-- **Endpoints utiles** :
-  - `POST /v1/chat/completions` — texte, sorties structurées, streaming, tool calling.
-  - `GET /v1/models` et `GET /v1/models?execution_status=ready` — catalogue et modèles réellement appelables.
-  - `POST /v1/images/generations` — images (et édition d'image via le champ `image`).
-  - `POST /v1/audio/speech` — synthèse vocale.
+- **Endpoints utilisés** :
+  - `POST /v1/chat/completions` — texte, sorties structurées JSON (`genai` avec `ServiceTargetResolver`), tool calling.
+  - `GET /v1/models` (et `?execution_status=ready`) — test de connexion et validation des modèles configurés.
+  - `POST /v1/images/generations` — images (champ `image` pour les références personnages, extension FreeLLMAPI).
+  - `POST /v1/audio/speech` — synthèse vocale française (voix + instructions configurables, cache par hash, durée exacte via ffprobe).
   - `GET /v1/docs` et `GET /v1/openapi.json` — visionneuse OpenAPI interactive.
 - **Notes d'intégration** :
   - En streaming, chaque flux se termine par un chunk d'usage avec `choices: []` (à ignorer côté client).
   - Les images peuvent être envoyées en `image_url` (`data:` base64 ou URL https) ; le routeur choisit un modèle compatible vision.
   - `GET /v1/models?execution_status=ready` permet de ne proposer dans l'UI que les modèles exécutables immédiatement (`ready`, `needsKey`, `exhausted`).
-  - Les erreurs du fournisseur doivent déclencher le fallback vers OpenRouter si configuré.
+  - Les erreurs (401/402/429/5xx, réseau) déclenchent le retry/backoff puis le fallback vers le provider suivant.
 
 ### 2. Secours — OpenRouter
 
 - **Base URL** : `https://openrouter.ai/api/v1`
 - Même format compatible OpenAI (`/chat/completions`, `/images`, `/audio/speech`).
-- Utilisé automatiquement lorsque la passerelle locale est indisponible ou renvoie une erreur, ou choisi explicitement dans le profil fournisseur du projet.
-- Clé API stockée dans le keyring OS (Phase 2) ; surcharge possible par variables d'environnement en développement uniquement.
+- Utilisé automatiquement lorsque la passerelle locale est indisponible ou renvoie une erreur, ou choisi explicitement dans le profil fournisseur du projet (`project_set_provider`).
+- Pour les images, l'adaptateur OpenRouter appelle `POST /v1/images` avec `aspect_ratio`, `resolution`, `response_format` (`url`/`b64_json`) et `input_references` pour la cohérence des personnages ; l'adaptateur standard appelle `POST /v1/images/generations`.
+- Clé API stockée dans le keyring OS ; en développement, fallback possible via variable d'environnement (voir ci-dessous).
 
-En développement, les profils fournisseurs sont des lignes de `provider_configs` (nom, `base_url`, modèles/capacités, défaut) ; **aucune clé API n'est stockée en base, dans les manifests ou dans les exports**. Les secrets passent par le keyring OS (Phase 2).
+### Clés API et secrets
+
+- Stockage principal : keyring OS (`keyring` crate : Secret Service Linux, Keychain macOS, Credential Manager Windows), service `story-creator`, entrée par identifiant de provider.
+- Fallback développement documenté : `STORY_CREATOR_API_KEY_<ID_PROVIDER>` (caractères non alphanumériques remplacés par `_`), par exemple `STORY_CREATOR_API_KEY_FREELLMAPI` ou `STORY_CREATOR_API_KEY_OPENROUTER`.
+- Aucune clé n'est stockée dans SQLite, les manifests, les exports zip, les logs ou les événements du DebugPanel (`trackedInvoke` masque les champs `apiKey`, `password`, `secret`, `token`, `authorization`).
+- Supprimer une clé du keyring l'efface immédiatement (pas de cache) ; une variable d'environnement restée définie reste prioritaire en développement.
+
+### Styles, cohérence des prompts et voix
+
+- Presets de styles intégrés (peinture africaine cinématographique, photoréaliste, estampe, aquarelle, animation 2D) avec phrase de style fixe + suffixe anti-anachronisme/filigrane, éditables dans **Réglages → Styles**.
+- Constructeur de prompt (`prompt_build_image`) qui injecte automatiquement les descriptions stables des personnages et des lieux (table `locations`) à chaque scène, garantissant la cohérence d'un épisode à l'autre.
+- Presets de voix françaises seedés (ElevenLabs Multilingual, Gemini TTS, Azure MAI-Voice) + catalogue de voix disponibles ; synthèse via `/audio/speech` avec cache disque et durée exacte ffprobe.
+
+En développement, les profils fournisseurs sont des lignes de `provider_configs` (nom, `base_url`, `kind`, modèles/capacités, priorité, activé, défaut) ; FreeLLMAPI a la priorité 10 et OpenRouter la priorité 20. **Aucune clé API n'est stockée en base, dans les manifests ou dans les exports**.
 
 ## Architecture en bref
 
@@ -93,11 +108,18 @@ src-tauri/
     ├── db.rs                SQLite + migrations versionnées
     ├── storage.rs           Projets, manifeste JSON, export/import zip, nettoyage
     ├── jobs.rs              File de jobs persistante (progression, logs, annulation, retry, reprise)
-    ├── binaries.rs          Résolution et diagnostic ffmpeg/ffprobe + encodeurs H.264
-    └── commands/            Commandes par domaine (projects, jobs, settings)
+    ├── binaries.rs          Résolution et diagnostic ffmpeg/ffprobe + encodeurs H.264 + durée audio
+    ├── secrets.rs           Clés API via keyring OS + fallback variables d'environnement
+    ├── providers.rs         Profils OpenAI-like, test/validation des modèles, texte via genai, fallback
+    ├── presets.rs           Styles, lieux, profils de voix et catalogue TTS français
+    ├── prompts.rs           Constructeur de prompt cohérent (style + personnages + lieux)
+    ├── images.rs            Génération d'images multi-adaptateurs, cache, retries, concurrence 3
+    ├── tts.rs               Synthèse vocale /audio/speech, cache par hash, durée ffprobe
+    ├── ai_http.rs           Client HTTP partagé (timeout, retries/backoff, erreurs normalisées)
+    └── commands/            Commandes par domaine (projects, jobs, settings, providers, styles, media)
 scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 ```
 
 - Données : `story-creator.db` + `projects/<id>/` (`manifest.json`, `media/img`, `media/audio`, `out`, `cache`) dans le dossier app data.
-- Écran `/settings` : diagnostic ffmpeg/ffprobe et chemins personnalisés.
-- DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime.
+- Écran `/settings` : fournisseurs IA + clés masquées + test de connexion, styles, voix off, diagnostic ffmpeg/ffprobe et chemins personnalisés.
+- DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.

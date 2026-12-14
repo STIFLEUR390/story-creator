@@ -1,16 +1,23 @@
 ---
 import Layout from "@/layouts/main.astro"
 import { SettingsDiagnostics } from "@/components/settings-diagnostics"
+import { SettingsProviders } from "@/components/settings-providers"
+import { SettingsStyles } from "@/components/settings-styles"
+import { SettingsVoices } from "@/components/settings-voices"
 ---
 
 <Layout>
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
+  <div class="mx-auto flex w-full max-w-5xl flex-col gap-8 p-6">
     <div>
       <h1 class="font-heading text-2xl font-semibold">Réglages</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Diagnostic des dépendances locales et chemins des binaires.
+        Fournisseurs IA, clés API sécurisées, styles, voix et diagnostic des
+        binaires locaux.
       </p>
     </div>
+    <SettingsProviders client:load />
+    <SettingsStyles client:load />
+    <SettingsVoices client:load />
     <SettingsDiagnostics client:load />
   </div>
 </Layout>
