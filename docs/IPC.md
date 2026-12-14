@@ -19,6 +19,7 @@ Les erreurs ont toujours la forme :
 | styles / prompts | `style_preset_*`, `location_*`, `prompt_build_image` | 2 (implémenté) |
 | médias (images, TTS, voix) | `media_*`, `voice_profile_*`, `tts_list_voices` | 2 (implémenté) |
 | bible / scénario / storyboard | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*` | 3 (implémenté) |
+| production média (voix, bibliothèque, lots, bande son, revue) | `voice_*`, `media_*`, `storyboard_generate_episode_images`, `soundtrack_*`, `review_*` | 4 (implémenté) |
 | rendu | `render_*` | 5 (planifié) |
 
 ## Types
@@ -190,6 +191,50 @@ Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des
 | `storyboard_regenerate_prompt` | `{ shotId }` | `StoryboardResult` |
 | `storyboard_regenerate_image` | `{ shotId, input: { providerId?, model?, inputReferences?, resolution? } }` | `StoryboardResult` (asset image dans `media/img/storyboard/`) |
 
+## Commandes implémentées (Phase 4)
+
+### Voix off
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `voice_generate_episode` | `{ episodeId, input: { voiceProfileId?, providerId?, model?, force? } }` | `VoiceGenerationResult` (générées/ignorées/échecs + items + timings) |
+| `voice_get_timings` | `{ episodeId }` | `EpisodeTimings` (`startMs/endMs/durationMs` par ligne) |
+
+### Bibliothèque de médias
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `media_list` | `{ projectId, kind?, favoritesOnly? }` | `MediaAsset[]` |
+| `media_import_file` | `{ input: { projectId, sourcePath, kind?, episodeId? } }` | `MediaAsset` |
+| `media_delete` | `{ id }` | `void` (`CONFLICT` si référencé) |
+| `media_set_favorite` | `{ id, favorite }` | `MediaAsset` |
+| `media_preview` | `{ id }` | `MediaPreview` (data URL) |
+| `media_replace_shot_image` | `{ shotId, assetId }` | `StoryboardResult` |
+| `media_replace_scene_image` | `{ sceneId, assetId }` | `StoryboardResult` |
+
+### Images par lots
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `storyboard_generate_episode_images` | `{ episodeId, input: { providerId?, model?, resolution?, inputReferences?, shotIds?, force? } }` | `EpisodeImagesResult` (compteurs + items compacts chemins/erreurs) |
+
+### Bande son
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `soundtrack_get` | `{ episodeId }` | `SoundtrackSettings` (défauts si non configuré) |
+| `soundtrack_update` | `{ episodeId, input: { mode?, assetId?, loopMusic?, ducking?, voiceVolumeDb?, musicVolumeDb?, fadeInMs?, fadeOutMs?, synthFrequencyHz?, synthNoiseLevel? } }` | `SoundtrackSettings` |
+| `soundtrack_import_music` | `{ episodeId, sourcePath, loopMusic? }` | `SoundtrackSettings` |
+| `soundtrack_preview` | `{ episodeId }` | `SoundtrackPreviewResult` (MP3 15 s max + data URL) |
+| `soundtrack_mix` | `{ episodeId }` | `SoundtrackMixResult` (`out/<ep>-mix.wav`, `integratedLufs`, cible -16) |
+
+### Revue visuelle
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `review_update_shot` | `{ shotId, input: { status?, flags?[] } }` | `StoryboardResult` |
+| `review_generate_contact_sheet` | `{ episodeId }` | `ContactSheetResult` (PNG + data URL + cellules + positions manquantes) |
+
 ## Services front
 
 - `src/lib/ipc/projects.ts` : `listProjects`, `getProject`, `createProject`, `updateProject`, `deleteProject`, `duplicateProject`, `exportProjectZip`, `importProjectZip`, `cleanupProjectOrphans`, `setProjectProvider`.
@@ -199,10 +244,11 @@ Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des
 - `src/lib/ipc/styles.ts` : styles, lieux, construction de prompt.
 - `src/lib/ipc/media.ts` : profils de voix, catalogue TTS, synthèse vocale, génération d'images.
 - `src/lib/ipc/bible.ts`, `script.ts`, `storyboard.ts` : bible/personnages, scénario, storyboard.
-- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`.
+- `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
+- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`.
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (43 tests + 1 smoke ignoré) couvre migrations, stockage/export/import, validation, jobs (parallélisme, annulation, retry, reprise), diagnostic binaires, providers (CRUD, `genai` + `ServiceTargetResolver`, fallback, test `/models`, absence de clé dans les exports), presets/prompts (cohérence personnages), TTS (cache, payload, durée ffprobe), images (6 images concurrentes ≤3, retry 5xx, cache, non-retry 402, OpenRouter `/images`), bible, découpage LLM 1800 mots → 6 épisodes, édition/réordonnancement, storyboard (durées réelles, mapping scène/image/durée, invalidation et regénération d'image).
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (52 tests + 1 smoke ignoré) couvre migrations, stockage/export/import, validation, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM 1800 mots → 6 épisodes, édition/réordonnancement, storyboard, voix off (fichiers canoniques, cache, reprise ciblée), bibliothèque (import local, favoris, suppression sûre, remplacement), 20 images par lots de 3 avec reprise des manquantes et retry après timeout, mixage 3 épisodes à -16 LUFS (nappe/musique/ducking), planche contact et revue visuelle.
 - Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.

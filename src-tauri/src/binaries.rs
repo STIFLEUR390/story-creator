@@ -313,24 +313,100 @@ pub fn diagnose(connection: &Connection) -> BinariesDiagnostic {
     diagnose_with(connection, exe_dir.as_deref(), Some(dev_dir.as_path()))
 }
 
+pub fn tool_path(connection: &Connection, kind: BinaryKind) -> ApiResult<PathBuf> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
+    resolve_binary(
+        connection,
+        kind,
+        exe_dir.as_deref(),
+        Some(dev_dir.as_path()),
+    )
+    .map(|resolved| resolved.path)
+    .map_err(|error| ApiError::new("BINARY_UNAVAILABLE", format!("{}: {error}", kind.as_str())))
+}
+
+pub fn probe_image_dimensions(connection: &Connection, path: &Path) -> ApiResult<(i64, i64)> {
+    let probe = tool_path(connection, BinaryKind::Ffprobe)?;
+    let output = Command::new(probe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=x",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|error| ApiError::new("FFPROBE_ERROR", format!("ffprobe: {error}")))?;
+    if !output.status.success() {
+        return Err(ApiError::new(
+            "FFPROBE_ERROR",
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let (width, height) = raw
+        .split_once('x')
+        .ok_or_else(|| ApiError::new("FFPROBE_ERROR", format!("Dimensions illisibles: '{raw}'")))?;
+    let width: i64 = width
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::new("FFPROBE_ERROR", format!("Largeur illisible: '{raw}'")))?;
+    let height: i64 = height
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::new("FFPROBE_ERROR", format!("Hauteur illisible: '{raw}'")))?;
+    Ok((width, height))
+}
+
+pub fn ensure_png_file(
+    connection: &Connection,
+    source: &Path,
+    target: &Path,
+    source_is_png: bool,
+) -> ApiResult<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if source_is_png {
+        std::fs::copy(source, target)?;
+        return Ok(());
+    }
+    let ffmpeg = tool_path(connection, BinaryKind::Ffmpeg)?;
+    let output = Command::new(ffmpeg)
+        .args(["-y", "-loglevel", "error", "-i"])
+        .arg(source)
+        .args(["-frames:v", "1"])
+        .arg(target)
+        .output()
+        .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("ffmpeg: {error}")))?;
+    if !output.status.success() {
+        return Err(ApiError::new(
+            "FFMPEG_ERROR",
+            format!(
+                "Conversion PNG échouée: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    Ok(())
+}
+
 pub fn probe_audio_duration_ms(
     connection: &Connection,
     path: &Path,
     format: &str,
 ) -> ApiResult<i64> {
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf));
-    let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
-    let resolved = resolve_binary(
-        connection,
-        BinaryKind::Ffprobe,
-        exe_dir.as_deref(),
-        Some(dev_dir.as_path()),
-    )
-    .map_err(|error| ApiError::new("FFPROBE_UNAVAILABLE", error))?;
+    let probe = tool_path(connection, BinaryKind::Ffprobe)
+        .map_err(|error| ApiError::new("FFPROBE_UNAVAILABLE", error.message))?;
 
-    let mut command = Command::new(&resolved.path);
+    let mut command = Command::new(probe);
     command.arg("-v").arg("error");
     if format.eq_ignore_ascii_case("pcm") {
         command.args(["-f", "s16le", "-ar", "24000", "-ac", "1"]);

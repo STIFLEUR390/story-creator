@@ -6,17 +6,22 @@ mod db;
 mod error;
 mod images;
 mod jobs;
+mod library;
 mod models;
 mod presets;
+mod production;
 mod prompts;
 mod providers;
+mod review;
 mod script;
 mod secrets;
 mod seed;
+mod soundtrack;
 mod state;
 mod storage;
 mod storyboard;
 mod tts;
+mod voice;
 
 use std::sync::{Arc, Mutex};
 
@@ -176,6 +181,23 @@ pub fn run() {
             commands::storyboard::storyboard_update_shot,
             commands::storyboard::storyboard_regenerate_prompt,
             commands::storyboard::storyboard_regenerate_image,
+            commands::library::media_list,
+            commands::library::media_import_file,
+            commands::library::media_delete,
+            commands::library::media_set_favorite,
+            commands::library::media_preview,
+            commands::library::media_replace_shot_image,
+            commands::library::media_replace_scene_image,
+            commands::voice::voice_get_timings,
+            commands::voice::voice_generate_episode,
+            commands::production::storyboard_generate_episode_images,
+            commands::review::review_update_shot,
+            commands::review::review_generate_contact_sheet,
+            commands::soundtrack::soundtrack_get,
+            commands::soundtrack::soundtrack_update,
+            commands::soundtrack::soundtrack_import_music,
+            commands::soundtrack::soundtrack_preview,
+            commands::soundtrack::soundtrack_mix,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

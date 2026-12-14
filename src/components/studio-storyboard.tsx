@@ -3,6 +3,7 @@
 import { useState } from "react"
 import {
   ImagePlusIcon,
+  ImagesIcon,
   RefreshCwIcon,
   SparklesIcon,
   WandSparklesIcon,
@@ -22,17 +23,26 @@ import { Label } from "@/components/ui/label"
 import type { StoryboardApi } from "@/hooks/use-storyboard"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { formatDuration, formatMs } from "@/lib/format"
-import type { StoryboardShot } from "@/lib/ipc/types"
+import type { MediaAsset, StoryboardShot } from "@/lib/ipc/types"
 
 const textareaClassName =
   "min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
 
+const REVIEW_FLAGS: { id: string; label: string }[] = [
+  { id: "off_topic", label: "Hors-sujet" },
+  { id: "duplicate", label: "Doublon" },
+  { id: "watermark", label: "Filigrane" },
+  { id: "low_quality", label: "Basse qualité" },
+]
+
 function ShotEditor({
   shot,
   api,
+  imageAssets,
 }: {
   shot: StoryboardShot
   api: StoryboardApi
+  imageAssets: MediaAsset[]
 }) {
   const [description, setDescription] = useState(shot.description)
   const [prompt, setPrompt] = useState(shot.prompt)
@@ -60,6 +70,20 @@ function ShotEditor({
     }
   }
 
+  function toggleFlag(flag: string) {
+    const next = shot.reviewFlags.includes(flag)
+      ? shot.reviewFlags.filter((entry) => entry !== flag)
+      : [...shot.reviewFlags, flag]
+    void run(
+      () =>
+        api.updateReview(shot.id, {
+          flags: next,
+          status: next.length ? "rejected" : shot.reviewStatus,
+        }),
+      "Revue mise à jour"
+    )
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -77,10 +101,34 @@ function ShotEditor({
               ) : (
                 <Badge variant="outline">Pas encore d'image</Badge>
               )}
+              <Badge
+                variant={
+                  shot.reviewStatus === "approved"
+                    ? "secondary"
+                    : shot.reviewStatus === "rejected"
+                      ? "destructive"
+                      : "outline"
+                }
+              >
+                {shot.reviewStatus === "approved"
+                  ? "Validée"
+                  : shot.reviewStatus === "rejected"
+                    ? "Rejetée"
+                    : "À relire"}
+              </Badge>
+              {shot.reviewFlags.map((flag) => (
+                <Badge key={flag} variant="destructive">
+                  {REVIEW_FLAGS.find((entry) => entry.id === flag)?.label ??
+                    flag}
+                </Badge>
+              ))}
             </CardTitle>
             <CardDescription>
               Scène → Image #{shot.position} → {formatDuration(shot.startMs)} –{" "}
               {formatDuration(shot.endMs)} ({formatMs(shot.durationMs)})
+              {shot.imagePath ? (
+                <span className="ml-2 font-mono">{shot.imagePath}</span>
+              ) : null}
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -182,6 +230,78 @@ function ShotEditor({
             />
           </div>
         </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor={`shot-review-status-${shot.id}`}>
+              Revue visuelle
+            </Label>
+            <select
+              id={`shot-review-status-${shot.id}`}
+              value={shot.reviewStatus}
+              disabled={busy}
+              onChange={(event) =>
+                void run(
+                  () =>
+                    api.updateReview(shot.id, { status: event.target.value }),
+                  "Statut de revue enregistré"
+                )
+              }
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            >
+              <option value="pending">À relire</option>
+              <option value="approved">Validée</option>
+              <option value="rejected">Rejetée</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`shot-replace-${shot.id}`}>
+              Remplacer par un média importé (sans IA)
+            </Label>
+            <select
+              id={`shot-replace-${shot.id}`}
+              value={shot.imageAssetId ?? ""}
+              disabled={busy}
+              onChange={(event) => {
+                const assetId = event.target.value
+                if (assetId)
+                  void run(
+                    () => api.replaceImage(shot.id, assetId),
+                    "Image remplacée"
+                  )
+              }}
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            >
+              <option value="">
+                — Sélectionner une image de la bibliothèque —
+              </option>
+              {imageAssets.map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.favorite ? "★ " : ""}
+                  {asset.relativePath.split("/").pop() ?? asset.id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Marqueurs :</span>
+          {REVIEW_FLAGS.map((flag) => (
+            <Button
+              key={flag.id}
+              variant={
+                shot.reviewFlags.includes(flag.id) ? "destructive" : "outline"
+              }
+              size="xs"
+              disabled={busy}
+              onClick={() => toggleFlag(flag.id)}
+            >
+              {flag.label}
+            </Button>
+          ))}
+        </div>
+
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <WandSparklesIcon className="size-3.5" />
           {shot.imagePath ? (
@@ -205,9 +325,18 @@ function ShotEditor({
   )
 }
 
-export function StudioStoryboard({ api }: { api: StoryboardApi }) {
+export function StudioStoryboard({
+  api,
+  imageAssets,
+}: {
+  api: StoryboardApi
+  imageAssets: MediaAsset[]
+}) {
   const [generating, setGenerating] = useState(false)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [sheetBusy, setSheetBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<string | null>(null)
   const storyboard = api.storyboard
 
   async function handleGenerate() {
@@ -219,6 +348,35 @@ export function StudioStoryboard({ api }: { api: StoryboardApi }) {
       setError(getIpcErrorMessage(cause))
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function handleGenerateImages(force: boolean) {
+    setBatchBusy(true)
+    setError(null)
+    setStatus("Génération des images par lots de 3…")
+    try {
+      const result = await api.generateImages({ force })
+      setStatus(
+        `${result.generated} générée(s), ${result.cached} depuis le cache, ${result.failed} échec(s) sur ${result.requested} demandée(s)`
+      )
+    } catch (cause) {
+      setStatus(null)
+      setError(getIpcErrorMessage(cause))
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  async function handleContactSheet() {
+    setSheetBusy(true)
+    setError(null)
+    try {
+      await api.buildContactSheet()
+    } catch (cause) {
+      setError(getIpcErrorMessage(cause))
+    } finally {
+      setSheetBusy(false)
     }
   }
 
@@ -248,6 +406,32 @@ export function StudioStoryboard({ api }: { api: StoryboardApi }) {
             Recharger
           </Button>
           <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleContactSheet()}
+            disabled={sheetBusy || !storyboard?.shots.length}
+          >
+            <ImagesIcon />
+            Planche contact
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleGenerateImages(false)}
+            disabled={batchBusy || !storyboard?.shots.length}
+          >
+            <ImagePlusIcon />
+            Images manquantes
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleGenerateImages(true)}
+            disabled={batchBusy || !storyboard?.shots.length}
+          >
+            Tout regénérer
+          </Button>
+          <Button
             size="sm"
             onClick={() => void handleGenerate()}
             disabled={generating}
@@ -273,6 +457,60 @@ export function StudioStoryboard({ api }: { api: StoryboardApi }) {
           {error}
         </p>
       ) : null}
+      {status ? (
+        <p className="text-sm text-muted-foreground">{status}</p>
+      ) : null}
+      {api.episodeImages ? (
+        <div className="space-y-1 rounded-lg border p-3 text-xs">
+          <p className="font-medium">
+            Dernier lot : {api.episodeImages.generated} générée(s),{" "}
+            {api.episodeImages.cached} en cache, {api.episodeImages.failed}{" "}
+            échec(s)
+          </p>
+          <div className="max-h-32 space-y-0.5 overflow-y-auto">
+            {api.episodeImages.items
+              .filter((item) => !item.ok)
+              .map((item) => (
+                <p key={item.shotId} className="text-destructive">
+                  Image #{item.position}: {item.error}
+                </p>
+              ))}
+            {api.episodeImages.items
+              .filter((item) => item.ok)
+              .map((item) => (
+                <p
+                  key={item.shotId}
+                  className="font-mono text-muted-foreground"
+                >
+                  #{item.position} → {item.relativePath}
+                  {item.cached ? " (cache)" : ""}
+                </p>
+              ))}
+          </div>
+        </div>
+      ) : null}
+      {api.contactSheet ? (
+        <div className="space-y-2 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge variant="secondary">
+              Planche contact — {api.contactSheet.cells.length} image(s)
+            </Badge>
+            <span className="font-mono text-xs text-muted-foreground">
+              {api.contactSheet.relativePath}
+            </span>
+            {api.contactSheet.missingPositions.length ? (
+              <Badge variant="destructive">
+                Manquantes : {api.contactSheet.missingPositions.join(", ")}
+              </Badge>
+            ) : null}
+          </div>
+          <img
+            src={api.contactSheet.dataUrl}
+            alt="Planche contact de l'épisode"
+            className="max-h-[80vh] w-auto rounded-md border"
+          />
+        </div>
+      ) : null}
       {api.loading && !storyboard ? (
         <p className="text-sm text-muted-foreground">
           Chargement du storyboard…
@@ -293,9 +531,10 @@ export function StudioStoryboard({ api }: { api: StoryboardApi }) {
       <div className="space-y-3">
         {storyboard?.shots.map((shot) => (
           <ShotEditor
-            key={`${shot.id}-${shot.updatedAt}-${shot.promptHash}-${shot.imageAssetId ?? ""}-${shot.cropFocusX}-${shot.cropFocusY}`}
+            key={`${shot.id}-${shot.updatedAt}-${shot.promptHash}-${shot.imageAssetId ?? ""}-${shot.cropFocusX}-${shot.cropFocusY}-${shot.reviewStatus}-${shot.reviewFlags.join(",")}`}
             shot={shot}
             api={api}
+            imageAssets={imageAssets}
           />
         ))}
       </div>

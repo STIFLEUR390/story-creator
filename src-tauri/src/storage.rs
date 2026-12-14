@@ -74,6 +74,7 @@ pub struct ProjectData {
     pub scenes: Vec<serde_json::Value>,
     pub lines: Vec<serde_json::Value>,
     pub shots: Vec<serde_json::Value>,
+    pub soundtracks: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -181,6 +182,11 @@ fn query_project_data(connection: &Connection, project_id: &str) -> ApiResult<Pr
         shots: query_json_rows(
             connection,
             "SELECT s.* FROM storyboard_shots s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1 ORDER BY e.number, s.position",
+            &[&project_id],
+        )?,
+        soundtracks: query_json_rows(
+            connection,
+            "SELECT st.* FROM soundtracks st JOIN episodes e ON st.episode_id = e.id WHERE e.project_id = ?1 ORDER BY e.number",
             &[&project_id],
         )?,
     })
@@ -425,6 +431,7 @@ fn insert_project_data(
                 "height",
                 "hash",
                 "metadata_json",
+                "is_favorite",
                 "created_at",
                 "updated_at",
             ],
@@ -457,6 +464,13 @@ fn insert_project_data(
                 } else {
                     json_string(row, "metadataJson")
                 }),
+                SqlValue::Integer(
+                    if json_field(row, "isFavorite").as_i64().unwrap_or(0) != 0 {
+                        1
+                    } else {
+                        0
+                    },
+                ),
                 SqlValue::Text(json_string(row, "createdAt")),
                 SqlValue::Text(json_string(row, "updatedAt")),
             ],
@@ -551,6 +565,8 @@ fn insert_project_data(
                 "image_generated_prompt_hash",
                 "crop_focus_x",
                 "crop_focus_y",
+                "review_status",
+                "review_flags_json",
                 "created_at",
                 "updated_at",
             ],
@@ -572,6 +588,60 @@ fn insert_project_data(
                 to_sql(json_optional_string(row, "imageGeneratedPromptHash")),
                 SqlValue::Real(json_f64(row, "cropFocusX", 0.5)),
                 SqlValue::Real(json_f64(row, "cropFocusY", 0.5)),
+                SqlValue::Text(if json_string(row, "reviewStatus").is_empty() {
+                    "pending".to_string()
+                } else {
+                    json_string(row, "reviewStatus")
+                }),
+                SqlValue::Text(
+                    serde_json::to_string(json_field(row, "reviewFlags"))
+                        .unwrap_or_else(|_| "[]".to_string()),
+                ),
+                SqlValue::Text(json_string(row, "createdAt")),
+                SqlValue::Text(json_string(row, "updatedAt")),
+            ],
+        )?;
+    }
+
+    for row in &data.soundtracks {
+        insert_row(
+            connection,
+            "soundtracks",
+            &[
+                "id",
+                "project_id",
+                "episode_id",
+                "mode",
+                "asset_id",
+                "loop_music",
+                "ducking",
+                "voice_volume_db",
+                "music_volume_db",
+                "fade_in_ms",
+                "fade_out_ms",
+                "synth_frequency_hz",
+                "synth_noise_level",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                SqlValue::Text(Uuid::new_v4().to_string()),
+                SqlValue::Text(project_id.to_string()),
+                to_sql(map_id(&episode_ids, json_optional_string(row, "episodeId"))),
+                SqlValue::Text(if json_string(row, "mode").is_empty() {
+                    "none".to_string()
+                } else {
+                    json_string(row, "mode")
+                }),
+                to_sql(map_id(&asset_ids, json_optional_string(row, "assetId"))),
+                SqlValue::Integer(json_i64(row, "loopMusic")),
+                SqlValue::Integer(json_i64(row, "ducking")),
+                SqlValue::Real(json_f64(row, "voiceVolumeDb", 0.0)),
+                SqlValue::Real(json_f64(row, "musicVolumeDb", -14.0)),
+                SqlValue::Integer(json_i64(row, "fadeInMs")),
+                SqlValue::Integer(json_i64(row, "fadeOutMs")),
+                SqlValue::Integer(json_i64(row, "synthFrequencyHz")),
+                SqlValue::Real(json_f64(row, "synthNoiseLevel", 0.08)),
                 SqlValue::Text(json_string(row, "createdAt")),
                 SqlValue::Text(json_string(row, "updatedAt")),
             ],

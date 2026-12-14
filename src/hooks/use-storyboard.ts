@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { replaceShotImage } from "@/lib/ipc/library"
+import { generateEpisodeImages } from "@/lib/ipc/production"
+import { generateContactSheet, updateShotReview } from "@/lib/ipc/review"
 import {
   generateStoryboard,
   getStoryboard,
@@ -11,13 +14,22 @@ import {
   updateStoryboardShot,
 } from "@/lib/ipc/storyboard"
 import type {
+  ContactSheetResult,
+  EpisodeImageRequest,
+  EpisodeImagesResult,
   RegenerateShotImageInput,
   StoryboardResult,
+  UpdateReviewInput,
   UpdateShotInput,
 } from "@/lib/ipc/types"
 
 export function useStoryboard(episodeId: string) {
   const [storyboard, setStoryboard] = useState<StoryboardResult | null>(null)
+  const [contactSheet, setContactSheet] = useState<ContactSheetResult | null>(
+    null
+  )
+  const [episodeImages, setEpisodeImages] =
+    useState<EpisodeImagesResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -54,6 +66,7 @@ export function useStoryboard(episodeId: string) {
 
   const apply = useCallback((next: StoryboardResult) => {
     setStoryboard(next)
+    setContactSheet(null)
     setError(null)
     return next
   }, [])
@@ -83,8 +96,43 @@ export function useStoryboard(episodeId: string) {
     [apply]
   )
 
+  const generateImages = useCallback(
+    async (input: EpisodeImageRequest) => {
+      const next = await generateEpisodeImages(episodeId, input)
+      setEpisodeImages(next)
+      const refreshed = await getStoryboard(episodeId)
+      setStoryboard(refreshed)
+      setContactSheet(null)
+      setError(null)
+      return next
+    },
+    [episodeId]
+  )
+
+  const updateReview = useCallback(
+    async (shotId: string, input: UpdateReviewInput) => {
+      return apply(await updateShotReview(shotId, input))
+    },
+    [apply]
+  )
+
+  const buildContactSheet = useCallback(async () => {
+    const sheet = await generateContactSheet(episodeId)
+    setContactSheet(sheet)
+    return sheet
+  }, [episodeId])
+
+  const replaceImage = useCallback(
+    async (shotId: string, assetId: string) => {
+      return apply(await replaceShotImage(shotId, assetId))
+    },
+    [apply]
+  )
+
   return {
     storyboard,
+    contactSheet,
+    episodeImages,
     loading,
     error,
     refresh,
@@ -93,6 +141,10 @@ export function useStoryboard(episodeId: string) {
     updateShot,
     regeneratePrompt,
     regenerateImage,
+    generateImages,
+    updateReview,
+    buildContactSheet,
+    replaceImage,
   }
 }
 

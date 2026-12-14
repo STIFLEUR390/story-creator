@@ -36,6 +36,11 @@ Règle : aucun composant n'appelle `invoke` directement ; il passe par un servic
 | `storyboard.rs` | Calcul `N = ceil(durée/3,6 s)`, répartition par scène, prompts par image, édition/regénération prompt & image, focus 9:16, détection des images obsolètes. |
 | `images.rs` | Génération d'images `/images` (OpenRouter) et `/images/generations` (OpenAI-compatible), cache, retries/backoff, concurrence 3. |
 | `tts.rs` | Synthèse `/audio/speech`, cache `cache/tts` par hash, durée exacte ffprobe, fallback providers. |
+| `voice.rs` | Orchestration voix off ligne par ligne (`<ep>-<NN>.wav`), cache/reprise par signature, timings sous-titres. |
+| `library.rs` | Bibliothèque médias locale : import, favoris, aperçu, suppression sûre, remplacement d'image de plan/scène. |
+| `production.rs` | Génération d'images du storyboard par lots de 3, noms canoniques `<ep>-<NN>.png`, reprise des manquantes, timeout/retries. |
+| `soundtrack.rs` | Nappe synthétique ffmpeg (drone + bruit rose filtré), musique importée boucle/coupure, ducking, loudnorm deux passes -16 LUFS, aperçu/mix. |
+| `review.rs` | Planche contact ffmpeg par épisode (grille + mapping cellules) et statuts/marqueurs de revue visuelle. |
 | `ai_http.rs` | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx). |
 | `models.rs` | Types serde partagés (`Project`, `Job`, `ProviderConfig`, `StylePreset`, `TtsSynthesizeResult`, etc.). |
 | `error.rs` | `ApiError { code, message }` sérialisable pour toutes les commandes. |
@@ -74,7 +79,7 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
 
 ### Migrations
 
-- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations` ; `0003_phase3.sql` : `projects.tone/era/palette`, table `storyboard_shots`).
+- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations` ; `0003_phase3.sql` : `projects.tone/era/palette`, table `storyboard_shots` ; `0004_phase4.sql` : `assets.is_favorite`, `storyboard_shots.review_status/review_flags_json`, table `soundtracks`).
 - Tableau `MIGRATIONS` dans `db.rs` ; application dans une transaction par version et `PRAGMA user_version`.
 - Une base plus récente que l'application est refusée avec une erreur explicite.
 - Migrations idempotentes (relancer ne réapplique pas une version déjà appliquée).
@@ -107,7 +112,8 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
     "assets": [],
     "scenes": [],
     "lines": [],
-    "shots": []
+    "shots": [],
+    "soundtracks": []
   }
 }
 ```
@@ -205,6 +211,14 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 - **Regénération image** : utilise le même pipeline que la Phase 2 (fallback providers, cache), copie le résultat dans `projects/<id>/media/img/storyboard/<shot>-<hash>.<ext>`, crée un asset image et met à jour le plan ; l'ancien asset/fichier est remplacé.
 - **UI `/studio`** : éditeur bible, scénario et storyboard avec sauvegarde automatique (onBlur / actions immédiates), aperçu du mapping scène → image → durée, édition des prompts, focus de recadrage et badges « image à regénérer ».
 
+## 7ter. Production média (Phase 4)
+
+- **Voix off** (`voice_generate_episode`) : parcourt les lignes ordonnées, utilise le profil de voix du projet (ou le premier preset français à défaut), appelle `tts::synthesize_speech` en WAV, copie immédiatement dans `projects/<id>/media/audio/<ep>-<NN>.wav` (ex. `01-03.wav`), met à jour l'asset audio et `lines.duration_ms` (durée exacte ffprobe). Signature stockée dans `assets.metadata_json` (`lineHash` voix+paramètres+texte) : les lignes inchangées sont ignorées, les lignes modifiées ou manquantes seules sont regénérées ; le cache TTS par hash permet la reprise après crash sans nouvel appel. `voice_get_timings` calcule les timings sous-titres cumulés (`start_ms/end_ms/duration_ms`).
+- **Bibliothèque** (`media_*`) : import local par chemin fichier (image PNG/JPEG/WebP/GIF ou audio WAV/MP3/OGG/FLAC/M4A) copié dans `media/img/library` ou `media/audio/library`, détection MIME par contenu, métadonnées ffprobe best effort, favoris (`assets.is_favorite`), aperçu data URL, suppression refusée si l'asset est référencé par une ligne/plan/bande son, remplacement de l'image d'un plan ou de la scène. Aucun appel IA.
+- **Images par lots** (`storyboard_generate_episode_images`) : sélectionne les plans sans image, obsolètes ou au fichier manquant (ou `shotIds`/`force`), traite par lots de 3 maximum via le pipeline images (cache/retries/fallback), copie immédiatement en PNG canonique `media/img/<ep>-<NN>.png` (ex. `01-05.png`), met à jour asset + `image_generated_prompt_hash` + revue remise à `pending`, renvoie un résumé compact chemins/erreurs. Reprise : seules les images manquantes/obsolètes sont retraitées ; les timeouts réseau sont retentés avec backoff.
+- **Bande son** (`soundtrack_*`) : configuration par épisode (`soundtracks`, incluse au manifeste) : mode `none|synth|music`, asset musique, boucle, ducking, volumes voix/musique en dB, fades, fréquence/bruit de la nappe, cible -16 LUFS. Nappe générée en cache par ffmpeg (`sine` + `anoisesrc color=pink` filtré + fades). Mixage : concaténation des WAV de lignes, fond bouclé/coupé à la durée voix avec fades, `sidechaincompress` voix→musique, volumes, loudnorm deux passes (`I=-16:TP=-1.5:LRA=11` mesuré puis linéaire) vers `out/<ep>-mix.wav`. Aperçu MP3 15 s max en data URL pour lecture UI.
+- **Revue visuelle** (`review_*`) : `storyboard_shots.review_status` (`pending|approved|rejected`) et `review_flags_json` (`off_topic`, `duplicate`, `watermark`, `low_quality`), remis à `pending` quand l'image/prompt change. Planche contact ffmpeg (`out/<ep>-contact-sheet.png`) : grille 4 colonnes max, cellules 216×384, mapping `shotId → ligne/colonne/x/y`, positions manquantes signalées, image renvoyée en data URL pour affichage dans `/studio`.
+
 ## 8. Sécurité et robustesse
 
 - Validation côté Rust de toutes les entrées de commandes (noms non vides, tailles, URL http(s), format d'image, outils connus, clés de réglages bornées).
@@ -216,4 +230,4 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 
 - Prérequis : Bun ≥ 1.4, Node ≥ 22.23.4, Rust stable, dépendances système Tauri (Linux : `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`).
 - `bun install` puis `bun run fetch:ffmpeg` avant `bun run tauri dev`.
-- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (43 tests + 1 smoke réseau ignoré : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage 1800 mots → 6 épisodes, édition/réordonnancement, storyboard durées réelles + invalidation/regénération images ; smoke test réseau réel optionnel `real_freellmapi_smoke_test` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.
+- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (52 tests + 1 smoke réseau ignoré : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage 1800 mots → 6 épisodes, édition/réordonnancement, storyboard, voix off cache/reprise, bibliothèque, 20 images par lots + reprise + timeout, mixage 3 épisodes à -16 LUFS, planche contact/revue ; smoke test réseau réel optionnel `real_freellmapi_smoke_test` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.

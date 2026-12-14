@@ -1,9 +1,14 @@
 pub mod bible;
 pub mod jobs;
+pub mod library;
 pub mod media;
+pub mod production;
 pub mod projects;
 pub mod providers;
+pub mod review;
 pub mod script;
 pub mod settings;
+pub mod soundtrack;
 pub mod storyboard;
 pub mod styles;
+pub mod voice;

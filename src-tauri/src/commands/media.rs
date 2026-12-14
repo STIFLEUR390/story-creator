@@ -32,7 +32,11 @@ pub fn voice_profile_create(
     state: State<'_, AppState>,
 ) -> ApiResult<VoiceProfile> {
     let connection = lock_db(&state)?;
-    presets::create_voice_profile(&connection, input)
+    let profile = presets::create_voice_profile(&connection, input)?;
+    if let Some(project_id) = profile.project_id.as_deref() {
+        crate::storage::sync_project_manifest(&connection, &state.paths, project_id)?;
+    }
+    Ok(profile)
 }
 
 #[tauri::command]
@@ -42,13 +46,22 @@ pub fn voice_profile_update(
     state: State<'_, AppState>,
 ) -> ApiResult<VoiceProfile> {
     let connection = lock_db(&state)?;
-    presets::update_voice_profile(&connection, &id, input)
+    let profile = presets::update_voice_profile(&connection, &id, input)?;
+    if let Some(project_id) = profile.project_id.as_deref() {
+        crate::storage::sync_project_manifest(&connection, &state.paths, project_id)?;
+    }
+    Ok(profile)
 }
 
 #[tauri::command]
 pub fn voice_profile_delete(id: String, state: State<'_, AppState>) -> ApiResult<()> {
     let connection = lock_db(&state)?;
-    presets::delete_voice_profile(&connection, &id)
+    let project_id = presets::get_voice_profile(&connection, &id)?.project_id;
+    presets::delete_voice_profile(&connection, &id)?;
+    if let Some(project_id) = project_id.as_deref() {
+        crate::storage::sync_project_manifest(&connection, &state.paths, project_id)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

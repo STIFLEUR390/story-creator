@@ -501,6 +501,8 @@ export type StoryboardShot = {
   needsRegeneration: boolean
   cropFocusX: number
   cropFocusY: number
+  reviewStatus: string
+  reviewFlags: string[]
   createdAt: string
   updatedAt: string
 }
@@ -524,6 +526,202 @@ export type RegenerateShotImageInput = {
   model?: string | null
   inputReferences?: string[] | null
   resolution?: string | null
+}
+
+export type MediaAsset = {
+  id: string
+  projectId: string
+  episodeId: string | null
+  kind: "image" | "audio"
+  relativePath: string
+  path: string
+  mimeType: string | null
+  bytes: number | null
+  durationMs: number | null
+  width: number | null
+  height: number | null
+  hash: string | null
+  metadata: unknown
+  favorite: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type ImportMediaInput = {
+  projectId: string
+  sourcePath: string
+  kind?: string | null
+  episodeId?: string | null
+}
+
+export type MediaPreview = {
+  assetId: string
+  mimeType: string
+  dataUrl: string
+  bytes: number
+}
+
+export type VoiceGenerateInput = {
+  voiceProfileId?: string | null
+  providerId?: string | null
+  model?: string | null
+  force?: boolean | null
+}
+
+export type VoiceLineOutcome = {
+  lineId: string
+  position: number
+  ok: boolean
+  skipped: boolean
+  audioPath: string | null
+  relativePath: string | null
+  durationMs: number | null
+  error: string | null
+}
+
+export type LineTiming = {
+  lineId: string
+  position: number
+  text: string
+  startMs: number
+  endMs: number
+  durationMs: number
+  audioPath: string | null
+}
+
+export type EpisodeTimings = {
+  episodeId: string
+  totalDurationMs: number
+  lines: LineTiming[]
+}
+
+export type VoiceGenerationResult = {
+  episodeId: string
+  episodeNumber: number
+  total: number
+  generated: number
+  skipped: number
+  failed: number
+  items: VoiceLineOutcome[]
+  timings: EpisodeTimings
+}
+
+export type EpisodeImageRequest = {
+  providerId?: string | null
+  model?: string | null
+  resolution?: string | null
+  inputReferences?: string[] | null
+  shotIds?: string[] | null
+  force?: boolean | null
+}
+
+export type EpisodeImageItem = {
+  shotId: string
+  position: number
+  ok: boolean
+  cached: boolean
+  relativePath: string | null
+  path: string | null
+  error: string | null
+}
+
+export type EpisodeImagesResult = {
+  episodeId: string
+  episodeNumber: number
+  totalShots: number
+  requested: number
+  generated: number
+  cached: number
+  failed: number
+  items: EpisodeImageItem[]
+}
+
+export type SoundtrackSettings = {
+  episodeId: string
+  projectId: string
+  mode: "none" | "synth" | "music"
+  assetId: string | null
+  loopMusic: boolean
+  ducking: boolean
+  voiceVolumeDb: number
+  musicVolumeDb: number
+  fadeInMs: number
+  fadeOutMs: number
+  synthFrequencyHz: number
+  synthNoiseLevel: number
+  targetLufs: number
+  configured: boolean
+  updatedAt: string | null
+}
+
+export type UpdateSoundtrackInput = {
+  mode?: SoundtrackSettings["mode"]
+  assetId?: string | null
+  loopMusic?: boolean
+  ducking?: boolean
+  voiceVolumeDb?: number
+  musicVolumeDb?: number
+  fadeInMs?: number
+  fadeOutMs?: number
+  synthFrequencyHz?: number
+  synthNoiseLevel?: number
+}
+
+export type SoundtrackPreviewResult = {
+  episodeId: string
+  path: string
+  relativePath: string
+  mimeType: string
+  durationMs: number
+  bytes: number
+  dataUrl: string
+}
+
+export type SoundtrackMixResult = {
+  episodeId: string
+  path: string
+  relativePath: string
+  durationMs: number
+  bytes: number
+  integratedLufs: number | null
+  targetLufs: number
+}
+
+export type ContactSheetCell = {
+  shotId: string
+  position: number
+  row: number
+  column: number
+  x: number
+  y: number
+  width: number
+  height: number
+  imageAssetId: string | null
+  imagePath: string | null
+  sceneTitle: string | null
+  reviewStatus: string
+  reviewFlags: string[]
+}
+
+export type ContactSheetResult = {
+  episodeId: string
+  episodeNumber: number
+  path: string
+  relativePath: string
+  width: number
+  height: number
+  columns: number
+  rows: number
+  cellWidth: number
+  cellHeight: number
+  cells: ContactSheetCell[]
+  missingPositions: number[]
+  dataUrl: string
+}
+
+export type UpdateReviewInput = {
+  status?: string | null
+  flags?: string[] | null
 }
 
 export const JOB_UPDATED_EVENT = "job://updated"

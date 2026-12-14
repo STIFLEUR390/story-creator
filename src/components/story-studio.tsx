@@ -4,8 +4,11 @@ import { useState } from "react"
 import { ArrowLeftIcon, PlusIcon } from "lucide-react"
 
 import { StudioBible } from "@/components/studio-bible"
+import { StudioMedia } from "@/components/studio-media"
 import { StudioScript } from "@/components/studio-script"
+import { StudioSoundtrack } from "@/components/studio-soundtrack"
 import { StudioStoryboard } from "@/components/studio-storyboard"
+import { StudioVoice } from "@/components/studio-voice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,11 +20,13 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { useMediaLibrary } from "@/hooks/use-media-library"
 import { useProjectBible } from "@/hooks/use-project-bible"
 import { useProjects } from "@/hooks/use-projects"
 import { useScriptEditor } from "@/hooks/use-script-editor"
 import { useStoryboard } from "@/hooks/use-storyboard"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import type { MediaAsset } from "@/lib/ipc/types"
 
 const textareaClassName =
   "min-h-24 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -29,17 +34,42 @@ const textareaClassName =
 function EpisodeStoryboard({
   episodeId,
   reloadToken,
+  imageAssets,
+  audioAssets,
 }: {
   episodeId: string
   reloadToken: number
+  imageAssets: MediaAsset[]
+  audioAssets: MediaAsset[]
 }) {
   const key = `${episodeId}-${reloadToken}`
-  return <EpisodeStoryboardInner key={key} episodeId={episodeId} />
+  return (
+    <EpisodeStoryboardInner
+      key={key}
+      episodeId={episodeId}
+      imageAssets={imageAssets}
+      audioAssets={audioAssets}
+    />
+  )
 }
 
-function EpisodeStoryboardInner({ episodeId }: { episodeId: string }) {
+function EpisodeStoryboardInner({
+  episodeId,
+  imageAssets,
+  audioAssets,
+}: {
+  episodeId: string
+  imageAssets: MediaAsset[]
+  audioAssets: MediaAsset[]
+}) {
   const api = useStoryboard(episodeId)
-  return <StudioStoryboard api={api} />
+  return (
+    <div className="space-y-6">
+      <StudioVoice episodeId={episodeId} />
+      <StudioStoryboard api={api} imageAssets={imageAssets} />
+      <StudioSoundtrack episodeId={episodeId} audioAssets={audioAssets} />
+    </div>
+  )
 }
 
 function ProjectWorkspace({
@@ -58,6 +88,9 @@ function ProjectWorkspace({
 }) {
   const bibleApi = useProjectBible(project.id)
   const scriptApi = useScriptEditor(project.id)
+  const library = useMediaLibrary(project.id)
+  const imageAssets = library.assets.filter((asset) => asset.kind === "image")
+  const audioAssets = library.assets.filter((asset) => asset.kind === "audio")
   const [sourceText, setSourceText] = useState(project.sourceText ?? "")
   const [sourceStatus, setSourceStatus] = useState<string | null>(null)
   const [sourceError, setSourceError] = useState<string | null>(null)
@@ -125,6 +158,8 @@ function ProjectWorkspace({
 
       <StudioBible projectId={project.id} onPromptsChanged={promptsChanged} />
 
+      <StudioMedia projectId={project.id} library={library} />
+
       <StudioScript
         actions={scriptApi}
         characters={bibleApi.bible?.characters ?? []}
@@ -170,6 +205,8 @@ function ProjectWorkspace({
           <EpisodeStoryboard
             episodeId={activeEpisodeId}
             reloadToken={reloadToken}
+            imageAssets={imageAssets}
+            audioAssets={audioAssets}
           />
         ) : (
           <p className="text-sm text-muted-foreground">

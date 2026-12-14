@@ -45,12 +45,18 @@ fn shot_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoryboardShot> {
         image_generated_prompt_hash,
         crop_focus_x: row.get(14)?,
         crop_focus_y: row.get(15)?,
-        created_at: row.get(16)?,
-        updated_at: row.get(17)?,
+        review_status: row.get(16)?,
+        review_flags: serde_json::from_str(&row.get::<_, String>(17)?).unwrap_or_default(),
+        created_at: row.get(18)?,
+        updated_at: row.get(19)?,
     })
 }
 
-const SHOT_SELECT: &str = "SELECT s.id, s.episode_id, s.scene_id, sc.title, s.position, s.start_ms, s.end_ms, s.duration_ms, s.description, s.prompt, s.prompt_hash, s.image_asset_id, a.relative_path, s.image_generated_prompt_hash, s.crop_focus_x, s.crop_focus_y, s.created_at, s.updated_at FROM storyboard_shots s LEFT JOIN scenes sc ON s.scene_id = sc.id LEFT JOIN assets a ON s.image_asset_id = a.id";
+const SHOT_SELECT: &str = "SELECT s.id, s.episode_id, s.scene_id, sc.title, s.position, s.start_ms, s.end_ms, s.duration_ms, s.description, s.prompt, s.prompt_hash, s.image_asset_id, a.relative_path, s.image_generated_prompt_hash, s.crop_focus_x, s.crop_focus_y, s.review_status, s.review_flags_json, s.created_at, s.updated_at FROM storyboard_shots s LEFT JOIN scenes sc ON s.scene_id = sc.id LEFT JOIN assets a ON s.image_asset_id = a.id";
+
+pub fn canonical_shot_image_relative(episode_number: i64, shot_position: i64) -> String {
+    format!("media/img/{episode_number:02}-{shot_position:02}.png")
+}
 
 fn episode_project(connection: &Connection, episode_id: &str) -> ApiResult<String> {
     connection
@@ -255,14 +261,13 @@ fn shot_description(scene: &SceneInput, shot_count: usize, shot_index: usize) ->
         .join(" ");
     let excerpt: String = excerpt.chars().take(320).collect();
     let mut description = scene.description.trim().to_string();
+    description.push_str(&format!(
+        " Plan {}/{} de la scène.",
+        shot_index + 1,
+        shot_count
+    ));
     if !excerpt.is_empty() {
         description.push_str(&format!(" Narration : {excerpt}"));
-    } else {
-        description.push_str(&format!(
-            " Plan {}/{} de la scène.",
-            shot_index + 1,
-            shot_count
-        ));
     }
     description
 }
@@ -454,7 +459,7 @@ pub fn recompute_scene_shots(connection: &Connection, scene_id: &str) -> ApiResu
         let prompt = build_shot_prompt(connection, &project_id, &description)?;
         let prompt_hash = hash_prompt(&prompt);
         connection.execute(
-            "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, updated_at = ?4 WHERE id = ?5",
+            "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, review_status = 'pending', review_flags_json = '[]', updated_at = ?4 WHERE id = ?5",
             params![description, prompt, prompt_hash, timestamp, shot_id],
         )?;
     }
@@ -526,18 +531,35 @@ pub fn update_shot(
         }
     };
     let prompt_hash = hash_prompt(&final_prompt);
-    connection.execute(
-        "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, crop_focus_x = ?4, crop_focus_y = ?5, updated_at = ?6 WHERE id = ?7",
-        params![
-            final_description,
-            final_prompt,
-            prompt_hash,
-            crop_x,
-            crop_y,
-            now(),
-            shot_id
-        ],
-    )?;
+    let prompt_or_description_changed =
+        final_prompt != shot.prompt || final_description != shot.description;
+    if prompt_or_description_changed {
+        connection.execute(
+            "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, crop_focus_x = ?4, crop_focus_y = ?5, review_status = 'pending', review_flags_json = '[]', updated_at = ?6 WHERE id = ?7",
+            params![
+                final_description,
+                final_prompt,
+                prompt_hash,
+                crop_x,
+                crop_y,
+                now(),
+                shot_id
+            ],
+        )?;
+    } else {
+        connection.execute(
+            "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, crop_focus_x = ?4, crop_focus_y = ?5, updated_at = ?6 WHERE id = ?7",
+            params![
+                final_description,
+                final_prompt,
+                prompt_hash,
+                crop_x,
+                crop_y,
+                now(),
+                shot_id
+            ],
+        )?;
+    }
     storage::sync_project_manifest(connection, paths, &project_id)?;
     get_storyboard(connection, &shot.episode_id)
 }
@@ -559,7 +581,7 @@ pub fn regenerate_shot_prompt(
     let prompt = build_shot_prompt(connection, &project_id, &description)?;
     let prompt_hash = hash_prompt(&prompt);
     connection.execute(
-        "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, updated_at = ?4 WHERE id = ?5",
+        "UPDATE storyboard_shots SET description = ?1, prompt = ?2, prompt_hash = ?3, review_status = 'pending', review_flags_json = '[]', updated_at = ?4 WHERE id = ?5",
         params![description, prompt, prompt_hash, now(), shot_id],
     )?;
     storage::sync_project_manifest(connection, paths, &project_id)?;
@@ -573,15 +595,30 @@ pub async fn regenerate_shot_image(
     shot_id: &str,
     input: RegenerateShotImageInput,
 ) -> ApiResult<StoryboardResult> {
-    let (project_id, episode_id, prompt, initial_prompt_hash, old_asset_id) = {
+    let (
+        project_id,
+        episode_id,
+        episode_number,
+        shot_position,
+        prompt,
+        initial_prompt_hash,
+        old_asset_id,
+    ) = {
         let connection = db
             .lock()
             .map_err(|_| ApiError::internal("Database lock poisoned"))?;
         let shot = get_shot(&connection, shot_id)?;
         let project_id = episode_project(&connection, &shot.episode_id)?;
+        let episode_number: i64 = connection.query_row(
+            "SELECT number FROM episodes WHERE id = ?1",
+            params![shot.episode_id],
+            |row| row.get(0),
+        )?;
         (
             project_id,
             shot.episode_id,
+            episode_number,
+            shot.position,
             shot.prompt,
             shot.prompt_hash,
             shot.image_asset_id,
@@ -621,33 +658,18 @@ pub async fn regenerate_shot_image(
         .result
         .ok_or_else(|| ApiError::internal("Résultat d'image manquant"))?;
     let source_path = PathBuf::from(&image.path);
-    let bytes = std::fs::read(&source_path)?;
-    let extension = match image.mime_type.as_str() {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/webp" => "webp",
-        "image/gif" => "gif",
-        _ => source_path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or("png"),
-    };
-    let short_key: String = image.cache_key.chars().take(12).collect();
-    let file_name = format!("{shot_id}-{short_key}.{extension}");
-    let relative_path = format!("media/img/storyboard/{file_name}");
     let project_dir = paths.project_dir(&project_id);
-    let target_dir = project_dir.join("media/img/storyboard");
-    std::fs::create_dir_all(&target_dir)?;
-    let target_path = target_dir.join(&file_name);
-    let temp_path = target_dir.join(format!("{file_name}.tmp"));
-    std::fs::write(&temp_path, &bytes)?;
-    std::fs::rename(&temp_path, &target_path)?;
-
-    let timestamp = now();
-    let new_asset_id = Uuid::new_v4().to_string();
+    let relative_path = canonical_shot_image_relative(episode_number, shot_position);
+    let target_path = project_dir.join(&relative_path);
     let connection = db
         .lock()
         .map_err(|_| ApiError::internal("Database lock poisoned"))?;
+    let source_is_png = image.mime_type == "image/png";
+    crate::binaries::ensure_png_file(&connection, &source_path, &target_path, source_is_png)?;
+    let bytes = std::fs::metadata(&target_path)?.len() as i64;
+
+    let timestamp = now();
+    let new_asset_id = Uuid::new_v4().to_string();
     let old_relative_path: Option<String> = match old_asset_id.as_deref() {
         Some(asset_id) => connection
             .query_row(
@@ -659,21 +681,20 @@ pub async fn regenerate_shot_image(
         None => None,
     };
     connection.execute(
-        "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, bytes, hash, metadata_json, created_at, updated_at) VALUES (?1, ?2, ?3, 'image', ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, bytes, hash, metadata_json, created_at, updated_at) VALUES (?1, ?2, ?3, 'image', ?4, 'image/png', ?5, ?6, ?7, ?8, ?8)",
         params![
             new_asset_id,
             project_id,
             episode_id,
             relative_path,
-            image.mime_type,
-            bytes.len() as i64,
+            bytes,
             image.cache_key,
             serde_json::json!({"shotId": shot_id, "promptHash": initial_prompt_hash}).to_string(),
             timestamp
         ],
     )?;
     connection.execute(
-        "UPDATE storyboard_shots SET image_asset_id = ?1, image_generated_prompt_hash = ?2, updated_at = ?3 WHERE id = ?4",
+        "UPDATE storyboard_shots SET image_asset_id = ?1, image_generated_prompt_hash = ?2, review_status = 'pending', review_flags_json = '[]', updated_at = ?3 WHERE id = ?4",
         params![new_asset_id, initial_prompt_hash, timestamp, shot_id],
     )?;
     if let Some(old_asset_id) = old_asset_id {
@@ -1069,8 +1090,9 @@ mod tests {
                 .image_path
                 .as_deref()
                 .unwrap()
-                .starts_with("media/img/storyboard/")
+                .starts_with("media/img/")
         );
+        assert!(image.image_path.as_deref().unwrap().ends_with("-01.png"));
         let connection = db.lock().unwrap();
         let asset_count: i64 = connection
             .query_row(

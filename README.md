@@ -10,7 +10,8 @@ Le projet est **local-first** : les projets, médias et l'état de l'application
 - **Phase 1 — Fondations Tauri** : terminée (stockage SQLite + fichiers, IPC typé, file de jobs persistante, sidecars ffmpeg).
 - **Phase 2 — Fournisseurs IA** : terminée (`genai` + profils OpenAI-like, clés dans le keyring OS + fallback env, presets de styles/prompts cohérents, TTS français `/audio/speech`, génération d'images avec cache/retries/concurrence 3).
 - **Phase 3 — Moteur narratif & storyboard** : terminée (bible projet personnages/lieux/ton/époque/palette, découpage LLM en épisodes/scènes/lignes, storyboard `ceil(durée/3,6 s)` avec mapping scène→image→durée, édition manuelle auto-sauvegardée, regénération ligne/prompt/image, focus de recadrage 9:16, invalidation des images lors des changements de bible).
-- **Phases suivantes** : production média, montage, UI studio avancée, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
+- **Phase 4 — Production média** : terminée (voix off ligne par ligne `<ep>-<NN>.wav` avec cache/reprise/timings, bibliothèque de médias locaux avec favoris/aperçu/suppression sûre/remplacement d'image, génération d'images par lots de 3 `<ep>-<NN>.png` avec reprise et timeouts, bande son nappe synthétique/musique/ducking/loudnorm -16 LUFS + aperçu, planches contact et revue visuelle avec marqueurs et regénération).
+- **Phases suivantes** : montage & plateformes, UI studio avancée, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 Documentation :
 
@@ -122,6 +123,6 @@ scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 ```
 
 - Données : `story-creator.db` + `projects/<id>/` (`manifest.json`, `media/img`, `media/audio`, `out`, `cache`) dans le dossier app data.
-- Écran `/studio` : création/selection de projet, texte source, bible (personnages, lieux, ton, époque, palette, style), scénario éditable (épisodes/scènes/lignes, réordonnancement, ajout/suppression, regénération LLM d'une ligne) et storyboard par épisode (mapping scène→image→durée, prompts éditables, regénération prompt/image, focus de recadrage 9:16, indicateur « image à regénérer »).
+- Écran `/studio` : création/selection de projet, texte source, bible (personnages, lieux, ton, époque, palette, style), bibliothèque de médias (import local sans IA, favoris, aperçu, suppression sûre), scénario éditable (épisodes/scènes/lignes, réordonnancement, ajout/suppression, regénération LLM d'une ligne), voix off de l'épisode (cache/reprise/timings) et storyboard par épisode (mapping scène→image→durée, génération d'images manquantes par lots de 3, prompts éditables, regénération prompt/image, remplacement par média importé, focus 9:16, revue visuelle + planche contact), bande son (nappe synthétique/musique, ducking, volumes, loudnorm -16 LUFS, aperçu audio et mix).
 - Écran `/settings` : fournisseurs IA + clés masquées + test de connexion, styles, voix off, diagnostic ffmpeg/ffprobe et chemins personnalisés.
 - DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.
