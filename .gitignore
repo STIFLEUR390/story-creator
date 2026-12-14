@@ -6,6 +6,10 @@ dist/
 # dependencies
 node_modules/
 
+# tauri / rust build output and generated schemas
+src-tauri/target/
+src-tauri/gen/
+
 # logs
 npm-debug.log*
 yarn-debug.log*
