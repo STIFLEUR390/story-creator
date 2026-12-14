@@ -58,7 +58,7 @@ Le projet utilise une API **compatible OpenAI**. Deux fournisseurs sont prévus,
 
 ### 1. Priorité — passerelle locale FreeLLMAPI (compatible OpenAI)
 
-- **Base URL** : `http://localhost:3001/v1`
+- **Base URL** : `https://ia-freellmapi.applix.fr/v1` (passerelle FreeLLMAPI distante ; en local, remplacer par `http://localhost:3001/v1` dans Réglages)
 - **Clé** : clé unifiée `freellmapi-…` récupérée dans la page **Keys** du dashboard. Elle est saisie dans **Réglages → Fournisseurs IA** (champ masqué) et stockée dans le **keyring OS** ; jamais dans les projets, exports, base SQLite, logs ou DebugPanel.
 - **Modèle par défaut** : `auto` (suit la chaîne de fallback active de la passerelle). On peut aussi forcer un profil : `auto:smart`, `auto:fast`, `auto:cheap`, `auto:reliable`, `auto:balanced`, ou `auto:<nom-du-profil>`.
 - **Endpoints utilisés** :

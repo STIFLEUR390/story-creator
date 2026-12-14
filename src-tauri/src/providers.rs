@@ -906,7 +906,7 @@ mod tests {
             .iter()
             .find(|provider| provider.id == "openrouter")
             .unwrap();
-        assert_eq!(free.base_url, "http://localhost:3001/v1");
+        assert_eq!(free.base_url, "https://ia-freellmapi.applix.fr/v1");
         assert_eq!(openrouter.base_url, "https://openrouter.ai/api/v1");
         assert!(free.priority < openrouter.priority);
 
@@ -1146,6 +1146,54 @@ mod tests {
         unsafe {
             std::env::remove_var(&var);
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a real FreeLLMAPI key in STORY_CREATOR_API_KEY_FREELLMAPI"]
+    async fn real_freellmapi_smoke_test() {
+        let (_dir, db) = setup();
+        let provider = {
+            let connection = db.lock().unwrap();
+            get_provider(&connection, "freellmapi").unwrap()
+        };
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let connection_test = test_provider_connection(&client, &provider).await;
+        assert!(connection_test.ok, "{}", connection_test.message);
+        assert!(connection_test.models_count > 0);
+        assert!(
+            connection_test
+                .validation
+                .text
+                .iter()
+                .all(|entry| entry.available)
+        );
+
+        let response = generate_text(
+            Arc::clone(&db),
+            ProviderTextRequest {
+                provider_id: Some("freellmapi".into()),
+                prompt: "Réponds uniquement avec un objet JSON contenant les clés ok=true et message=\"bonjour\"."
+                    .into(),
+                json_schema: Some(crate::models::JsonSchemaSpec {
+                    name: "smoke".into(),
+                    description: None,
+                    schema: json!({
+                        "type": "object",
+                        "properties": {
+                            "ok": {"type": "boolean"},
+                            "message": {"type": "string"}
+                        },
+                        "required": ["ok", "message"],
+                        "additionalProperties": false
+                    }),
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.provider_id, "freellmapi");
+        assert_eq!(response.json.unwrap()["ok"], true);
     }
 
     #[tokio::test]

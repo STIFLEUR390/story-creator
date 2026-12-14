@@ -15,17 +15,23 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
         )
         .optional()?;
     if already_seeded.as_deref() == Some("1") {
+        // Keep the shipped default in sync with the deployed FreeLLMAPI endpoint
+        // without overriding a value the user customized.
+        connection.execute(
+            "UPDATE provider_configs SET base_url = 'https://ia-freellmapi.applix.fr/v1', updated_at = ?1 WHERE id = 'freellmapi' AND base_url = 'http://localhost:3001/v1'",
+            params![Utc::now().to_rfc3339()],
+        )?;
         return Ok(());
     }
     let timestamp = Utc::now().to_rfc3339();
 
-    // Provider profiles: local OpenAI-compatible gateway first, OpenRouter as fallback.
+    // Provider profiles: FreeLLMAPI first, OpenRouter as fallback.
     connection.execute(
         "INSERT OR IGNORE INTO provider_configs (id, name, base_url, kind, models_json, capabilities_json, is_default, priority, enabled, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 10, 1, ?7, ?7)",
         params![
             "freellmapi",
-            "FreeLLMAPI (local, priorité)",
-            "http://localhost:3001/v1",
+            "FreeLLMAPI (priorité)",
+            "https://ia-freellmapi.applix.fr/v1",
             "openai-compatible",
             r#"{"text":["auto","auto:smart","auto:fast","auto:balanced"],"image":["auto"],"tts":["auto"]}"#,
             r#"{"text":true,"image":true,"tts":true,"vision":true}"#,
