@@ -1,0 +1,17 @@
+---
+import "@/styles/global.css"
+import { ExternalLinkGuard } from "@/components/external-link-guard"
+import { DebugPanel } from "@/components/debug-panel"
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Astro App</title>
+  </head>
+  <body>
+    <main data-ui-scroll-container><ExternalLinkGuard client:load />{import.meta.env.DEV ? <DebugPanel client:load /> : null}<slot /></main>
+  </body>
+</html>
