@@ -10,6 +10,9 @@ node_modules/
 src-tauri/target/
 src-tauri/gen/
 
+# downloaded ffmpeg/ffprobe sidecars (run `bun run fetch:ffmpeg`)
+src-tauri/binaries/
+
 # logs
 npm-debug.log*
 yarn-debug.log*

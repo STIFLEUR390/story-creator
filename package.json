@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,astro}\"",
     "typecheck": "astro check",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "fetch:ffmpeg": "bun scripts/fetch-ffmpeg.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7",
