@@ -166,7 +166,7 @@ scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
   - `/studio` : atelier complet (bible, médias, scénario, voix, storyboard, animations, sous-titres, bande son, rendu).
   - `/settings` : fournisseurs, styles, voix, préférences, diagnostics, échantillons, notifications, mises à jour.
 - Instance unique : une seconde ouverture réactive la fenêtre existante.
-- Mises à jour signées : `bunx tauri signer generate -w updater.key` pour la paire de clés ; clé publique dans `plugins.updater.pubkey`, clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (ne jamais la committer). Le workflow release publie les artefacts `.sig` et `latest.json` ; l’application ne vérifie une mise à jour que depuis **Réglages → Mises à jour**.
+- Mises à jour signées : paire de clés stockée hors dépôt dans `~/.tauri/story-creator.key` et `~/.tauri/story-creator.key.pub` (génération : `bunx tauri signer generate -w ~/.tauri/story-creator.key --ci`) ; clé publique dans `plugins.updater.pubkey`, clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (ne jamais la committer). En local : `TAURI_SIGNING_PRIVATE_KEY_PATH=~/.tauri/story-creator.key`. Le workflow release publie les artefacts `.sig` et `latest.json` ; l’application ne vérifie une mise à jour que depuis **Réglages → Mises à jour**.
 - DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.
 
 ## Tests et vérifications

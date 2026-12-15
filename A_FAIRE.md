@@ -4,10 +4,10 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 
 ## 1. Clés et secrets de mise à jour
 
-- [ ] Récupérer la clé privée générée dans `.env.updater` (fichier ignoré par Git, ne jamais le committer) et la sauvegarder dans un gestionnaire de secrets.
+- [x] Clé privée générée et stockée hors dépôt dans `/home/herold/.tauri/story-creator.key` (clé publique `/home/herold/.tauri/story-creator.key.pub`, alignée avec `plugins.updater.pubkey`) ; sauvegarde dans le dépôt privé `STIFLEUR390/tauri-keys`.
 - [ ] Ajouter le contenu de la clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` du dépôt `STIFLEUR390/story-creator`.
 - [ ] Si la clé est régénérée avec un mot de passe (`bunx tauri signer generate -w ... -p ...`), ajouter aussi `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` dans les secrets GitHub, et remplacer `plugins.updater.pubkey` dans `src-tauri/tauri.conf.json` par la nouvelle clé publique.
-- [ ] Vérifier que `.env.updater` reste ignoré (`git check-ignore -v .env.updater`) et qu'aucune clé privée n'apparaît dans `git log`/GitHub.
+- [x] Aucune clé privée dans le dépôt projet (`~/.tauri/story-creator.key` hors dépôt) ; vérifié dans `git log`.
 - [ ] Décider si la clé actuelle sans mot de passe doit être conservée ou remplacée par une clé protégée par mot de passe.
 
 ## 2. Versions et workflow de release

@@ -66,7 +66,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAyQ0ZDMzE5MkE3N0E0MjgKUldRb3BIY3FHY1BQQXNhcld0TVpVYjhuODJTVDYvVmt4Zld2SXQrSlgrUldBVWhKeXpTc255a0sK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4NkYyMkU5NzUxNTQ5MUEKUldRYVNSVjE2U0p2K0N5dDY1a3hlNDRKc3pldy9mYmtzY25JajJhaC9BODJYS0RNTFJldlRxSFYK",
       "endpoints": [
         "https://github.com/STIFLEUR390/story-creator/releases/latest/download/latest.json"
       ],
