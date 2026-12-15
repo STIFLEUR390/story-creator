@@ -18,6 +18,7 @@ mod render;
 mod review;
 mod script;
 mod secrets;
+mod security;
 mod seed;
 mod soundtrack;
 mod state;
@@ -47,26 +48,19 @@ fn greet(name: &str) -> String {
 fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::<R>::new("external-navigation")
         .on_navigation(|webview, url| {
-            let is_internal_host = matches!(
-                url.host_str(),
-                Some("localhost") | Some("127.0.0.1") | Some("tauri.localhost") | Some("::1")
-            );
-
-            let is_internal = url.scheme() == "tauri" || is_internal_host;
-
-            if is_internal {
+            if security::is_internal_navigation_url(url, cfg!(debug_assertions)) {
                 return true;
             }
-
-            let is_external_link = matches!(url.scheme(), "http" | "https" | "mailto" | "tel");
-
-            if is_external_link {
-                log::info!("opening external link in system browser: {}", url);
-                let _ = webview.opener().open_url(url.as_str(), None::<&str>);
-                return false;
+            match security::validate_external_url(url.as_str()) {
+                Ok(external) => {
+                    log::info!("opening external link in system browser: {}", external);
+                    let _ = webview.opener().open_url(external.as_str(), None::<&str>);
+                }
+                Err(error) => {
+                    log::warn!("blocked navigation: {error}");
+                }
             }
-
-            true
+            false
         })
         .build()
 }
@@ -127,6 +121,7 @@ pub fn run() {
             commands::projects::project_import_zip,
             commands::projects::project_cleanup_orphans,
             commands::projects::project_set_provider,
+            commands::security::open_external_url,
             commands::jobs::jobs_list,
             commands::jobs::job_get,
             commands::jobs::job_logs,

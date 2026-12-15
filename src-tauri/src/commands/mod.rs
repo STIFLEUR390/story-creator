@@ -9,6 +9,7 @@ pub mod providers;
 pub mod render;
 pub mod review;
 pub mod script;
+pub mod security;
 pub mod settings;
 pub mod soundtrack;
 pub mod storyboard;

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use chrono::Utc;
@@ -16,6 +16,10 @@ use crate::models::{CleanupReport, CreateProjectInput, Project, UpdateProjectInp
 const MANIFEST_FORMAT: &str = "story-creator-project";
 const MANIFEST_VERSION: u32 = 1;
 const MAX_NAME_LENGTH: usize = 200;
+const MAX_MANIFEST_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+const MAX_ARCHIVE_ENTRY_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_ARCHIVE_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct StoragePaths {
@@ -415,6 +419,8 @@ fn insert_project_data(
     for row in &data.assets {
         let old_id = json_string(row, "id");
         let episode_id = map_id(&episode_ids, json_optional_string(row, "episodeId"));
+        let relative_path = json_string(row, "relativePath");
+        crate::security::validate_relative_path(&relative_path, &["media"])?;
         insert_row(
             connection,
             "assets",
@@ -440,7 +446,7 @@ fn insert_project_data(
                 SqlValue::Text(project_id.to_string()),
                 to_sql(episode_id),
                 SqlValue::Text(json_string(row, "kind")),
-                SqlValue::Text(json_string(row, "relativePath")),
+                SqlValue::Text(relative_path),
                 to_sql(json_optional_string(row, "mimeType")),
                 match json_optional_i64(row, "bytes") {
                     Some(value) => SqlValue::Integer(value),
@@ -480,6 +486,19 @@ fn insert_project_data(
     for row in &data.scenes {
         let old_id = json_string(row, "id");
         let episode_id = map_id(&episode_ids, json_optional_string(row, "episodeId"));
+        let motion_style = json_string(row, "motionStyle").trim().to_lowercase();
+        let motion_style = if crate::platform::MOTION_STYLES.contains(&motion_style.as_str()) {
+            motion_style
+        } else {
+            "auto".to_string()
+        };
+        let transition_style = json_string(row, "transitionStyle").trim().to_lowercase();
+        let transition_style =
+            if crate::platform::TRANSITION_STYLES.contains(&transition_style.as_str()) {
+                transition_style
+            } else {
+                "auto".to_string()
+            };
         insert_row(
             connection,
             "scenes",
@@ -502,16 +521,8 @@ fn insert_project_data(
                 SqlValue::Text(json_string(row, "title")),
                 to_sql(json_optional_string(row, "description")),
                 to_sql(json_optional_string(row, "imagePrompt")),
-                SqlValue::Text(if json_string(row, "motionStyle").is_empty() {
-                    "auto".to_string()
-                } else {
-                    json_string(row, "motionStyle")
-                }),
-                SqlValue::Text(if json_string(row, "transitionStyle").is_empty() {
-                    "auto".to_string()
-                } else {
-                    json_string(row, "transitionStyle")
-                }),
+                SqlValue::Text(motion_style),
+                SqlValue::Text(transition_style),
                 SqlValue::Text(json_string(row, "createdAt")),
                 SqlValue::Text(json_string(row, "updatedAt")),
             ],
@@ -711,11 +722,7 @@ fn validate_language(language: &str) -> ApiResult<String> {
 }
 
 fn validate_project_id(id: &str) -> ApiResult<()> {
-    if id.trim().is_empty() {
-        Err(ApiError::validation("Project id cannot be empty"))
-    } else {
-        Ok(())
-    }
+    crate::security::validate_id_component(id)
 }
 
 pub fn list_projects(connection: &Connection) -> ApiResult<Vec<Project>> {
@@ -1125,13 +1132,28 @@ pub fn import_project_zip(
     }
     let file = File::open(zip_path)?;
     let mut archive = ZipArchive::new(file)?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(ApiError::validation(format!(
+            "Archive trop volumineuse (max {MAX_ARCHIVE_ENTRIES} entrées)"
+        )));
+    }
 
     let manifest_json = {
         let mut manifest_entry = archive
             .by_name("manifest.json")
             .map_err(|_| ApiError::validation("Archive does not contain manifest.json"))?;
+        if manifest_entry.size() > MAX_MANIFEST_BYTES {
+            return Err(ApiError::validation("manifest.json trop volumineux"));
+        }
         let mut content = String::new();
-        manifest_entry.read_to_string(&mut content)?;
+        manifest_entry
+            .by_ref()
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_string(&mut content)
+            .map_err(|_| ApiError::validation("manifest.json invalide ou trop volumineux"))?;
+        if content.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err(ApiError::validation("manifest.json trop volumineux"));
+        }
         content
     };
     let manifest: ProjectManifest = serde_json::from_str(&manifest_json)
@@ -1195,6 +1217,7 @@ pub fn import_project_zip(
     let project_dir = paths.project_dir(&project.id);
     fs::create_dir_all(&project_dir)?;
     let extraction_result = (|| -> ApiResult<()> {
+        let mut total_extracted: u64 = 0;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
             let Some(enclosed) = entry.enclosed_name() else {
@@ -1204,6 +1227,23 @@ pub fn import_project_zip(
             if relative == Path::new("manifest.json") {
                 continue;
             }
+            let is_under_media = matches!(
+                relative.components().next(),
+                Some(Component::Normal(first)) if first == "media"
+            );
+            if !is_under_media {
+                return Err(ApiError::validation(format!(
+                    "Entrée d'archive non autorisée: {}",
+                    relative.display()
+                )));
+            }
+            if let Some(mode) = entry.unix_mode() {
+                if mode & 0o170000 == 0o120000 {
+                    return Err(ApiError::validation(
+                        "Les liens symboliques d'archive sont interdits",
+                    ));
+                }
+            }
             let target = project_dir.join(&relative);
             if entry.is_dir() {
                 fs::create_dir_all(&target)?;
@@ -1212,7 +1252,27 @@ pub fn import_project_zip(
                     fs::create_dir_all(parent)?;
                 }
                 let mut output = File::create(&target)?;
-                std::io::copy(&mut entry, &mut output)?;
+                let mut entry_bytes: u64 = 0;
+                let mut buffer = [0u8; 64 * 1024];
+                loop {
+                    let read = entry.read(&mut buffer)?;
+                    if read == 0 {
+                        break;
+                    }
+                    entry_bytes = entry_bytes.saturating_add(read as u64);
+                    total_extracted = total_extracted.saturating_add(read as u64);
+                    if entry_bytes > MAX_ARCHIVE_ENTRY_BYTES {
+                        return Err(ApiError::validation(
+                            "Fichier d'archive trop volumineux (max 200 Mo)",
+                        ));
+                    }
+                    if total_extracted > MAX_ARCHIVE_TOTAL_BYTES {
+                        return Err(ApiError::validation(
+                            "Archive décompressée trop volumineuse (max 500 Mo)",
+                        ));
+                    }
+                    output.write_all(&buffer[..read])?;
+                }
             }
         }
         ensure_project_tree(paths, &project.id)?;

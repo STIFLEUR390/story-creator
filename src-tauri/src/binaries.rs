@@ -73,18 +73,17 @@ pub fn resolve_binary(
     if let Ok(Some(configured)) = read_setting(connection, key) {
         let configured = configured.trim();
         if !configured.is_empty() {
-            let path = PathBuf::from(configured);
-            if is_file(&path) {
-                return Ok(ResolvedBinary {
-                    path,
-                    source: "settings".to_string(),
-                });
-            }
-            return Err(format!(
-                "{} configuré dans les réglages est introuvable : {}",
-                kind.as_str(),
-                path.display()
-            ));
+            let path = crate::security::validate_executable_path(configured).map_err(|error| {
+                format!(
+                    "{} configuré dans les réglages est invalide : {}",
+                    kind.as_str(),
+                    error.message
+                )
+            })?;
+            return Ok(ResolvedBinary {
+                path,
+                source: "settings".to_string(),
+            });
         }
     }
 

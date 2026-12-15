@@ -93,34 +93,50 @@ fn scene_animation(
     scene_id: Option<&str>,
     fallback: &crate::models::AnimationPreset,
 ) -> (String, String) {
-    if let Some(scene_id) = scene_id {
-        if let Ok(Some((motion, transition))) = connection
+    let fallback_motion = if platform::MOTION_STYLES.contains(&fallback.motion_style.as_str())
+        && fallback.motion_style != "auto"
+    {
+        fallback.motion_style.clone()
+    } else {
+        "zoom_in".to_string()
+    };
+    let fallback_transition = if platform::TRANSITION_STYLES
+        .contains(&fallback.transition_style.as_str())
+        && fallback.transition_style != "auto"
+    {
+        fallback.transition_style.clone()
+    } else {
+        "fade".to_string()
+    };
+    let (motion, transition) = if let Some(scene_id) = scene_id {
+        connection
             .query_row(
                 "SELECT motion_style, transition_style FROM scenes WHERE id = ?1",
                 params![scene_id],
-                |row| Ok(Some((row.get::<_, String>(0)?, row.get::<_, String>(1)?))),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()
-            .map(|value| value.flatten())
-        {
-            return (
-                if motion == "auto" {
-                    fallback.motion_style.clone()
-                } else {
-                    motion
-                },
-                if transition == "auto" {
-                    fallback.transition_style.clone()
-                } else {
-                    transition
-                },
-            );
-        }
-    }
-    (
-        fallback.motion_style.clone(),
-        fallback.transition_style.clone(),
-    )
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| ("auto".to_string(), "auto".to_string()))
+    } else {
+        ("auto".to_string(), "auto".to_string())
+    };
+    let motion = if motion == "auto" {
+        fallback_motion
+    } else if platform::MOTION_STYLES.contains(&motion.as_str()) {
+        motion
+    } else {
+        fallback_motion
+    };
+    let transition = if transition == "auto" {
+        fallback_transition
+    } else if platform::TRANSITION_STYLES.contains(&transition.as_str()) {
+        transition
+    } else {
+        fallback_transition
+    };
+    (motion, transition)
 }
 
 fn write_metadata(
@@ -170,7 +186,13 @@ fn render_one(
                 shot.position
             )));
         };
-        let path = project_dir.join(relative);
+        let path = crate::security::resolve_inside_project(paths, project_id, relative, &["media"])
+            .map_err(|error| {
+                ApiError::validation(format!(
+                    "Chemin d'image invalide pour le plan {} : {}",
+                    shot.position, error.message
+                ))
+            })?;
         if !path.is_file() {
             return Err(ApiError::validation(format!(
                 "Fichier image manquant pour le plan {} : {relative}",

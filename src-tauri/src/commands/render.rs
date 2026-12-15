@@ -35,7 +35,8 @@ pub fn render_validate(
         .map_err(|_| ApiError::not_found("Épisode introuvable"))?;
     let platform = platform::get_platform(&connection, &platform_preset_id)?;
     let relative = format!("out/{episode_number:02}-{}.mp4", platform.slug);
-    let video_path = state.paths.project_dir(&project_id).join(&relative);
+    let video_path =
+        crate::security::resolve_inside_project(&state.paths, &project_id, &relative, &["out"])?;
     if !video_path.is_file() {
         return Err(ApiError::not_found(format!(
             "Rendu introuvable: {relative}"

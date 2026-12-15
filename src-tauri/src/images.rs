@@ -102,26 +102,39 @@ fn normalize_reference(reference: &str) -> ApiResult<String> {
     if trimmed.is_empty() {
         return Err(ApiError::validation("Référence d'image vide"));
     }
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("data:")
-    {
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        crate::security::validate_remote_asset_url(trimmed).map_err(ApiError::validation)?;
         return Ok(trimmed.to_string());
     }
-    let path = std::path::Path::new(trimmed);
-    if !path.is_file() {
-        return Err(ApiError::validation(format!(
-            "Référence d'image introuvable: {trimmed}"
-        )));
+    if trimmed.starts_with("data:") {
+        if !trimmed.starts_with("data:image/") {
+            return Err(ApiError::validation(
+                "Seules les data URI d'image sont autorisées",
+            ));
+        }
+        if trimmed.len() > 11 * 1024 * 1024 {
+            return Err(ApiError::validation(
+                "Chaque image de référence doit faire au maximum 8 Mo",
+            ));
+        }
+        return Ok(trimmed.to_string());
     }
-    let metadata = std::fs::metadata(path)?;
-    if metadata.len() > 8 * 1024 * 1024 {
+    const MAX_REFERENCE_BYTES: u64 = 8 * 1024 * 1024;
+    let bytes =
+        crate::security::read_file_limited(std::path::Path::new(trimmed), MAX_REFERENCE_BYTES)
+            .map_err(|error| {
+                if error.code == "VALIDATION_ERROR" && error.message.contains("volumineux") {
+                    ApiError::validation("Chaque image de référence doit faire au maximum 8 Mo")
+                } else {
+                    error
+                }
+            })?;
+    let (mime, _) = mime_from_bytes(&bytes);
+    if !mime.starts_with("image/") {
         return Err(ApiError::validation(
-            "Chaque image de référence doit faire au maximum 8 Mo",
+            "La référence locale n'est pas une image supportée",
         ));
     }
-    let bytes = std::fs::read(path)?;
-    let (mime, _) = mime_from_bytes(&bytes);
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
 }
@@ -224,6 +237,11 @@ async fn download_image(
     url: &str,
     retry_base_delay_ms: u64,
 ) -> Result<Vec<u8>, AiRequestError> {
+    let url = crate::security::validate_remote_asset_url(url)
+        .map_err(|error| AiRequestError::new(provider_id, None, error))?;
+    crate::security::validate_url_resolution(&url, false)
+        .await
+        .map_err(|error| AiRequestError::new(provider_id, None, error))?;
     let mut last_error = None;
     for attempt in 0..3 {
         if attempt > 0 {
@@ -232,7 +250,7 @@ async fn download_image(
                 .min(3_000);
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
-        match client.get(url).send().await {
+        match client.get(url.clone()).send().await {
             Ok(response) => {
                 let status = response.status();
                 if !status.is_success() {

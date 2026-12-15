@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use reqwest::redirect::Policy;
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::Value;
 
@@ -91,6 +92,11 @@ pub async fn send_json_with_retry(
     body: Option<&Value>,
     retry_base_delay_ms: u64,
 ) -> Result<Response, AiRequestError> {
+    let url = crate::security::validate_outbound_url(url, true)
+        .map_err(|error| AiRequestError::new(provider_id, None, error.message))?;
+    crate::security::validate_url_resolution(&url, true)
+        .await
+        .map_err(|error| AiRequestError::new(provider_id, None, error))?;
     let mut last_error: Option<AiRequestError> = None;
 
     for attempt in 0..MAX_ATTEMPTS {
@@ -101,7 +107,7 @@ pub async fn send_json_with_retry(
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
 
-        let mut request = client.request(method.clone(), url);
+        let mut request = client.request(method.clone(), url.clone());
         if let Some(key) = api_key {
             request = request.bearer_auth(key);
         }
@@ -142,9 +148,29 @@ pub async fn send_json_with_retry(
     }))
 }
 
+fn same_origin_redirect_policy() -> Policy {
+    Policy::custom(|attempt| {
+        if attempt.previous().len() >= 3 {
+            return attempt.error("too many redirects");
+        }
+        let Some(initial) = attempt.previous().first() else {
+            return attempt.follow();
+        };
+        let target = attempt.url();
+        let same_origin = initial.scheme() == target.scheme()
+            && initial.host_str() == target.host_str()
+            && initial.port_or_known_default() == target.port_or_known_default();
+        if !same_origin || crate::security::validate_outbound_url(target.as_str(), true).is_err() {
+            return attempt.error("redirect refused");
+        }
+        attempt.follow()
+    })
+}
+
 pub fn ai_http_client() -> reqwest::Result<Client> {
     Client::builder()
         .timeout(Duration::from_secs(180))
         .connect_timeout(Duration::from_secs(15))
+        .redirect(same_origin_redirect_policy())
         .build()
 }

@@ -41,8 +41,8 @@ function shouldOpenExternally(anchor: HTMLAnchorElement) {
 }
 
 async function openExternalLink(href: string) {
-  const { openUrl } = await import("@tauri-apps/plugin-opener")
-  await openUrl(href)
+  const { invokeCommand } = await import("@/lib/ipc/client")
+  await invokeCommand<void>("open_external_url", { url: href })
 }
 
 function emitExternalLinkDebugEvent(href: string) {

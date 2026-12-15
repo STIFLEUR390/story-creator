@@ -94,18 +94,7 @@ fn validate_provider_name(name: &str) -> ApiResult<String> {
 }
 
 fn validate_base_url(value: &str) -> ApiResult<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(ApiError::validation("L'URL de base ne peut pas être vide"));
-    }
-    let url = reqwest::Url::parse(trimmed)
-        .map_err(|error| ApiError::validation(format!("URL de base invalide: {error}")))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err(ApiError::validation(
-            "L'URL de base doit être une URL http(s) valide",
-        ));
-    }
-    Ok(trimmed.trim_end_matches('/').to_string())
+    crate::security::validate_provider_url(value)
 }
 
 fn validate_kind(value: Option<&str>) -> ApiResult<String> {
@@ -638,7 +627,14 @@ async fn execute_genai_chat(
     request: &ProviderTextRequest,
     prompt: &str,
 ) -> Result<(String, Option<Value>), AiRequestError> {
-    let endpoint = Endpoint::from_owned(format!("{}/", provider.base_url.trim_end_matches('/')));
+    let base_url = crate::security::validate_provider_url(&provider.base_url)
+        .map_err(|error| AiRequestError::new(&provider.id, None, error.message))?;
+    let parsed_url = reqwest::Url::parse(&base_url)
+        .map_err(|error| AiRequestError::new(&provider.id, None, error.to_string()))?;
+    crate::security::validate_url_resolution(&parsed_url, true)
+        .await
+        .map_err(|error| AiRequestError::new(&provider.id, None, error))?;
+    let endpoint = Endpoint::from_owned(format!("{}/", base_url.trim_end_matches('/')));
     let auth = AuthData::from_single(api_key.to_string());
     let target_resolver = ServiceTargetResolver::from_resolver_fn(
         move |target: ServiceTarget| -> Result<ServiceTarget, genai::resolver::Error> {
@@ -650,7 +646,15 @@ async fn execute_genai_chat(
             })
         },
     );
+    let http = crate::ai_http::ai_http_client().map_err(|error| {
+        AiRequestError::new(
+            &provider.id,
+            None,
+            format!("Impossible de créer le client HTTP: {error}"),
+        )
+    })?;
     let client = Client::builder()
+        .with_reqwest(http)
         .with_service_target_resolver(target_resolver)
         .build()
         .map_err(|error| {

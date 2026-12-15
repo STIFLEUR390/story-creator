@@ -29,7 +29,8 @@ Astro 7 + React 19 frontend inside a Tauri 2 desktop app. Package manager is Bun
 ## Gotchas
 
 - Tauri window starts hidden (`"visible": false` in `src-tauri/tauri.conf.json`) and is shown when the main webview fires `PageLoadEvent::Finished` in `lib.rs`; removing that hook makes the app open invisibly.
-- External links (`http/https/mailto/tel`, different origin) are intercepted by both the React `ExternalLinkGuard` and Rust `external_navigation_plugin` and opened in the system browser; keep both in sync if changing behavior.
-- Tauri capabilities are explicit in `src-tauri/capabilities/default.json`; add permissions there for new plugins/window APIs. `src-tauri/gen/` is generated.
+- External links (`http/https/mailto/tel`, different origin) are intercepted by both the React `ExternalLinkGuard` (via the Rust `open_external_url` command) and Rust `external_navigation_plugin`, validated by `security::validate_external_url`, and opened in the system browser; keep both in sync if changing behavior. Unknown schemes are blocked, and the webview has no `opener` capability.
+- Tauri is hardened with `withGlobalTauri: false`, strict production `csp`, dev `devCsp`, and explicit capabilities in `src-tauri/capabilities/default.json`; add permissions there for new plugins/window APIs. `src-tauri/gen/` is generated.
+- All trust-boundary checks (IDs, project-relative paths, file size limits, SSRF/DNS checks, settings/binary paths, ASS font/colors, zip import limits) live in `src-tauri/src/security.rs` and must be used for new commands.
 - Release workflow `.github/workflows/release.yml` runs on `v*` tags or manual dispatch, creates a draft GitHub release, and appends a Windows portable `.exe`. Version comes from `src-tauri/tauri.conf.json` (keep Cargo.toml / package.json versions aligned).
 - `.gitignore` ignores `.env*`; `astro.config.mjs` ignores `src-tauri/target` in the Vite watcher.

@@ -13,36 +13,24 @@ fn lock_db(state: &AppState) -> ApiResult<std::sync::MutexGuard<'_, rusqlite::Co
         .map_err(|_| ApiError::internal("Database lock poisoned"))
 }
 
-fn validate_key(key: &str) -> ApiResult<&str> {
-    let trimmed = key.trim();
-    if trimmed.is_empty() || trimmed.len() > 100 {
-        return Err(ApiError::validation("Setting key must be 1-100 characters"));
-    }
-    Ok(trimmed)
-}
-
 #[tauri::command]
 pub fn settings_get(key: String, state: State<'_, AppState>) -> ApiResult<Option<String>> {
-    let key = validate_key(&key)?;
+    let key = crate::security::validate_setting_key(&key)?;
     let connection = lock_db(&state)?;
     storage::read_setting(&connection, key)
 }
 
 #[tauri::command]
 pub fn settings_set(key: String, value: String, state: State<'_, AppState>) -> ApiResult<()> {
-    let key = validate_key(&key)?;
-    if value.len() > 4096 {
-        return Err(ApiError::validation(
-            "Setting value cannot exceed 4096 characters",
-        ));
-    }
+    let key = crate::security::validate_setting_key(&key)?;
+    let value = crate::security::validate_setting_value(key, &value)?;
     let connection = lock_db(&state)?;
     storage::write_setting(&connection, key, &value)
 }
 
 #[tauri::command]
 pub fn settings_delete(key: String, state: State<'_, AppState>) -> ApiResult<()> {
-    let key = validate_key(&key)?;
+    let key = crate::security::validate_setting_key(&key)?;
     let connection = lock_db(&state)?;
     storage::delete_setting(&connection, key)
 }
@@ -72,7 +60,8 @@ pub fn settings_set_binary_path(
     let connection = lock_db(&state)?;
     match path {
         Some(value) if !value.trim().is_empty() => {
-            storage::write_setting(&connection, key, value.trim())?;
+            let validated = crate::security::validate_setting_value(key, value.trim())?;
+            storage::write_setting(&connection, key, &validated)?;
         }
         _ => storage::delete_setting(&connection, key)?,
     }

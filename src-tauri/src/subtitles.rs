@@ -29,6 +29,37 @@ fn defaults(project_id: &str) -> SubtitleStyle {
     }
 }
 
+fn validate_font_name(font_name: &str) -> ApiResult<()> {
+    if font_name.is_empty() || font_name.len() > 100 {
+        return Err(ApiError::validation(
+            "Nom de police invalide (1-100 caractères)",
+        ));
+    }
+    if !font_name
+        .chars()
+        .all(|character| character.is_alphanumeric() || matches!(character, ' ' | '-' | '_'))
+    {
+        return Err(ApiError::validation(
+            "Nom de police invalide (lettres, chiffres, espaces, - et _ uniquement)",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_ass_color(value: &str, label: &str) -> ApiResult<()> {
+    let Some(hex) = value.strip_prefix("&H") else {
+        return Err(ApiError::validation(format!(
+            "La couleur {label} ASS doit commencer par &H"
+        )));
+    };
+    if !matches!(hex.len(), 6 | 8) || !hex.chars().all(|character| character.is_ascii_hexdigit()) {
+        return Err(ApiError::validation(format!(
+            "La couleur {label} ASS doit contenir 6 ou 8 chiffres hexadécimaux"
+        )));
+    }
+    Ok(())
+}
+
 pub fn get_subtitle_style(connection: &Connection, project_id: &str) -> ApiResult<SubtitleStyle> {
     storage::get_project(connection, project_id)?;
     let row = connection
@@ -68,9 +99,7 @@ pub fn update_subtitle_style(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or(current.font_name);
-    if font_name.len() > 100 {
-        return Err(ApiError::validation("Nom de police trop long"));
-    }
+    validate_font_name(&font_name)?;
     let font_size = input.font_size.unwrap_or(current.font_size);
     if !(20..=160).contains(&font_size) {
         return Err(ApiError::validation("Taille de police entre 20 et 160"));
@@ -105,11 +134,8 @@ pub fn update_subtitle_style(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or(current.outline_color);
-    if !primary_color.starts_with("&H") || !outline_color.starts_with("&H") {
-        return Err(ApiError::validation(
-            "Les couleurs ASS doivent commencer par &H",
-        ));
-    }
+    validate_ass_color(&primary_color, "principale")?;
+    validate_ass_color(&outline_color, "contour")?;
     let bold = input.bold.unwrap_or(current.bold);
     let timestamp = now();
     let existing: Option<String> = connection
@@ -564,6 +590,28 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(invalid.code, "VALIDATION_ERROR");
+        let injected_font = update_subtitle_style(
+            &connection,
+            &paths,
+            &project_id,
+            UpdateSubtitleStyleInput {
+                font_name: Some("Arial,Red\nStyle: Evil".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(injected_font.code, "VALIDATION_ERROR");
+        let injected_color = update_subtitle_style(
+            &connection,
+            &paths,
+            &project_id,
+            UpdateSubtitleStyleInput {
+                primary_color: Some("&HFFFFFF\nDialogue: x".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(injected_color.code, "VALIDATION_ERROR");
 
         let result =
             generate_subtitles(&connection, &paths, "ep-1", Some("platform-tiktok")).unwrap();

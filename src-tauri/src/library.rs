@@ -185,12 +185,14 @@ pub fn import_media_file(
             "Fichier source introuvable: {source_path}"
         )));
     }
-    let metadata = std::fs::metadata(source)?;
     let max_size = 200 * 1024 * 1024;
-    if metadata.len() as i64 > max_size {
-        return Err(ApiError::validation("Fichier trop volumineux (> 200 Mo)"));
-    }
-    let bytes = std::fs::read(source)?;
+    let bytes = crate::security::read_file_limited(source, max_size as u64).map_err(|error| {
+        if error.message.contains("volumineux") {
+            ApiError::validation("Fichier trop volumineux (> 200 Mo)")
+        } else {
+            error
+        }
+    })?;
     let extension = source
         .extension()
         .and_then(|value| value.to_str())
@@ -307,13 +309,13 @@ pub fn delete_media(
             "Ce média est utilisé par {line_refs} ligne(s), {shot_refs} plan(s) et {soundtrack_refs} bande(s) son : remplacez-le ou retirez-le avant suppression"
         )));
     }
-    if asset.relative_path.contains("..") || !asset.relative_path.starts_with("media/") {
-        return Err(ApiError::internal("Chemin de média invalide"));
-    }
+    let target = crate::security::resolve_inside_project(
+        paths,
+        &asset.project_id,
+        &asset.relative_path,
+        &["media"],
+    )?;
     connection.execute("DELETE FROM assets WHERE id = ?1", params![asset_id])?;
-    let target = paths
-        .project_dir(&asset.project_id)
-        .join(&asset.relative_path);
     if target.is_file() {
         std::fs::remove_file(&target)?;
     }
@@ -398,19 +400,47 @@ pub fn get_preview(
     asset_id: &str,
 ) -> ApiResult<MediaPreview> {
     let asset = get_asset(connection, paths, asset_id)?;
-    let path = std::path::Path::new(&asset.path);
+    let path = crate::security::resolve_inside_project(
+        paths,
+        &asset.project_id,
+        &asset.relative_path,
+        &["media"],
+    )?;
     if !path.is_file() {
         return Err(ApiError::not_found(
             "Fichier média introuvable sur le disque",
         ));
     }
-    let bytes = std::fs::read(path)?;
-    if bytes.len() > 25 * 1024 * 1024 {
-        return Err(ApiError::validation("Média trop volumineux pour l'aperçu"));
-    }
-    let mime = asset
-        .mime_type
-        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let bytes = crate::security::read_file_limited(&path, 25 * 1024 * 1024).map_err(|error| {
+        if error.message.contains("volumineux") {
+            ApiError::validation("Média trop volumineux pour l'aperçu")
+        } else {
+            error
+        }
+    })?;
+    let mime = match asset.mime_type.as_deref() {
+        Some(mime)
+            if matches!(
+                mime,
+                "image/png"
+                    | "image/jpeg"
+                    | "image/webp"
+                    | "image/gif"
+                    | "audio/wav"
+                    | "audio/mpeg"
+                    | "audio/ogg"
+                    | "audio/flac"
+                    | "audio/mp4"
+            ) =>
+        {
+            mime.to_string()
+        }
+        _ => {
+            return Err(ApiError::validation(
+                "Type MIME de média non autorisé pour l'aperçu",
+            ));
+        }
+    };
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(MediaPreview {
         asset_id: asset.id,
