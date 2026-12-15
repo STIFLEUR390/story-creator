@@ -38,6 +38,78 @@ fn faststart_check(path: &Path) -> bool {
     }
 }
 
+#[derive(Debug, Default, PartialEq)]
+struct QaAnomalies {
+    black_count: usize,
+    black_duration_s: f64,
+    freeze_count: usize,
+    freeze_duration_s: f64,
+    silence_count: usize,
+    silence_duration_s: f64,
+}
+
+fn parse_duration_events(stderr: &str, keys: &[&str]) -> (usize, f64) {
+    let mut count = 0usize;
+    let mut total = 0.0f64;
+    for line in stderr.lines() {
+        for key in keys {
+            let Some((_, rest)) = line.split_once(key) else {
+                continue;
+            };
+            let token = rest.trim().split_whitespace().next().unwrap_or("");
+            if let Ok(value) = token.parse::<f64>() {
+                if value.is_finite() && value > 0.0 {
+                    count += 1;
+                    total += value;
+                    break;
+                }
+            }
+        }
+    }
+    (count, total)
+}
+
+fn parse_anomalies(stderr: &str) -> QaAnomalies {
+    let (black_count, black_duration_s) = parse_duration_events(stderr, &["black_duration:"]);
+    let (freeze_count, freeze_duration_s) = parse_duration_events(
+        stderr,
+        &["lavfi.freezedetect.freeze_duration:", "freeze_duration:"],
+    );
+    let (silence_count, silence_duration_s) = parse_duration_events(stderr, &["silence_duration:"]);
+    QaAnomalies {
+        black_count,
+        black_duration_s,
+        freeze_count,
+        freeze_duration_s,
+        silence_count,
+        silence_duration_s,
+    }
+}
+
+fn analyze_anomalies(ffmpeg: &Path, video: &Path) -> Result<QaAnomalies, String> {
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(video)
+        .args([
+            "-vf",
+            "blackdetect=d=0.5:pix_th=0.10,freezedetect=n=-60dB:d=1.0",
+            "-af",
+            "silencedetect=noise=-50dB:d=2.0",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .map_err(|error| format!("ffmpeg QA: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .chars()
+            .take(300)
+            .collect());
+    }
+    Ok(parse_anomalies(&String::from_utf8_lossy(&output.stderr)))
+}
+
 fn extract_frame(
     ffmpeg: &Path,
     video: &Path,
@@ -321,9 +393,71 @@ pub fn validate_render(
         warnings.push("Images hors-sujet/doublons signalées à la revue".to_string());
     }
 
+    let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)?;
+    match analyze_anomalies(&ffmpeg, video_path) {
+        Ok(anomalies) => {
+            checks.push(QaCheck {
+                name: "black_frames".to_string(),
+                ok: anomalies.black_count == 0,
+                message: if anomalies.black_count == 0 {
+                    "Aucun plan noir détecté".to_string()
+                } else {
+                    format!(
+                        "{} plan(s) noir(s) ({:.1} s)",
+                        anomalies.black_count, anomalies.black_duration_s
+                    )
+                },
+            });
+            if anomalies.black_count > 0 {
+                warnings.push(format!(
+                    "Plans noirs détectés : {} ({:.1} s)",
+                    anomalies.black_count, anomalies.black_duration_s
+                ));
+            }
+            checks.push(QaCheck {
+                name: "freeze_frames".to_string(),
+                ok: anomalies.freeze_count == 0,
+                message: if anomalies.freeze_count == 0 {
+                    "Aucune image figée détectée".to_string()
+                } else {
+                    format!(
+                        "{} image(s) figée(s) ({:.1} s)",
+                        anomalies.freeze_count, anomalies.freeze_duration_s
+                    )
+                },
+            });
+            if anomalies.freeze_count > 0 {
+                warnings.push(format!(
+                    "Images figées détectées : {} ({:.1} s)",
+                    anomalies.freeze_count, anomalies.freeze_duration_s
+                ));
+            }
+            checks.push(QaCheck {
+                name: "silence".to_string(),
+                ok: anomalies.silence_count == 0,
+                message: if anomalies.silence_count == 0 {
+                    "Aucun silence > 2 s détecté".to_string()
+                } else {
+                    format!(
+                        "{} silence(s) > 2 s ({:.1} s)",
+                        anomalies.silence_count, anomalies.silence_duration_s
+                    )
+                },
+            });
+            if anomalies.silence_count > 0 {
+                warnings.push(format!(
+                    "Silences audio détectés : {} ({:.1} s)",
+                    anomalies.silence_count, anomalies.silence_duration_s
+                ));
+            }
+        }
+        Err(error) => warnings.push(format!(
+            "Analyse black/freeze/silence indisponible : {error}"
+        )),
+    }
+
     let mut frames = Vec::new();
     if duration_s > 0.5 {
-        let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)?;
         let timestamp = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
         let frame_dir = paths
             .project_dir(&project_id_for_episode(connection, episode_id)?)
@@ -390,5 +524,25 @@ mod tests {
         assert!((parse_fps("30/1") - 30.0).abs() < 0.001);
         assert!((parse_fps("30000/1001") - 29.97).abs() < 0.01);
         assert_eq!(parse_fps("0/0"), 0.0);
+    }
+
+    #[test]
+    fn parses_black_freeze_and_silence_detections() {
+        let sample = "\
+[blackdetect @ 0x1] black_start:0 black_end:0.8 black_duration:0.8
+[blackdetect @ 0x1] black_start:4 black_end:4.5 black_duration:0.5
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 1.0
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 1.5
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 2.5
+[silencedetect @ 0x3] silence_start: 0
+[silencedetect @ 0x3] silence_end: 2.3 | silence_duration: 2.3
+";
+        let anomalies = parse_anomalies(sample);
+        assert_eq!(anomalies.black_count, 2);
+        assert!((anomalies.black_duration_s - 1.3).abs() < 0.001);
+        assert_eq!(anomalies.freeze_count, 1);
+        assert!((anomalies.freeze_duration_s - 1.5).abs() < 0.001);
+        assert_eq!(anomalies.silence_count, 1);
+        assert!((anomalies.silence_duration_s - 2.3).abs() < 0.001);
     }
 }

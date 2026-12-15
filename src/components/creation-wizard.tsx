@@ -33,9 +33,11 @@ import { useScriptEditor } from "@/hooks/use-script-editor"
 import { useStylePresets } from "@/hooks/use-style-presets"
 import { useVoiceProfiles } from "@/hooks/use-voice-profiles"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { pickFile, pickTextFile } from "@/lib/ipc/dialog"
 import { updateProjectAnimation } from "@/lib/ipc/platform"
 import { createProject, updateProject } from "@/lib/ipc/projects"
 import type { Project } from "@/lib/ipc/types"
+import { isTauri } from "@/lib/tauri"
 import { cn } from "@/lib/utils"
 
 const STEPS = [
@@ -178,6 +180,31 @@ function WizardCadrage({
     }
   }
 
+  async function handleDesktopTextPick() {
+    setError(null)
+    try {
+      const selection = await pickTextFile()
+      if (!selection) return
+      setSourceText(selection.content)
+      setImportedFileName(selection.name)
+      if (!name.trim()) {
+        setName(selection.name.replace(/\.[^.]+$/, ""))
+      }
+    } catch (cause) {
+      setError(getIpcErrorMessage(cause))
+    }
+  }
+
+  async function handleMusicPick() {
+    setError(null)
+    try {
+      const selected = await pickFile("audio")
+      if (selected) setMusicPath(selected)
+    } catch (cause) {
+      setError(getIpcErrorMessage(cause))
+    }
+  }
+
   async function handleContinue() {
     setBusy(true)
     setError(null)
@@ -272,16 +299,28 @@ function WizardCadrage({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="wizard-source">Texte source</Label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted">
-                <UploadIcon className="size-3.5" />
-                Importer un fichier texte
-                <input
-                  type="file"
-                  accept=".txt,.md,.markdown,text/plain,text/markdown"
-                  className="sr-only"
-                  onChange={(event) => void handleFileImport(event)}
-                />
-              </label>
+              {isTauri() ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  type="button"
+                  onClick={() => void handleDesktopTextPick()}
+                >
+                  <UploadIcon />
+                  Choisir un fichier texte
+                </Button>
+              ) : (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted">
+                  <UploadIcon className="size-3.5" />
+                  Importer un fichier texte
+                  <input
+                    type="file"
+                    accept=".txt,.md,.markdown,text/plain,text/markdown"
+                    className="sr-only"
+                    onChange={(event) => void handleFileImport(event)}
+                  />
+                </label>
+              )}
             </div>
             <textarea
               id="wizard-source"
@@ -408,13 +447,24 @@ function WizardCadrage({
               <Label htmlFor="wizard-music-path">
                 Chemin de la musique (MP3/WAV/OGG/FLAC/M4A)
               </Label>
-              <Input
-                id="wizard-music-path"
-                value={musicPath}
-                onChange={(event) => setMusicPath(event.target.value)}
-                className="font-mono"
-                placeholder="/chemin/vers/musique.mp3"
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="wizard-music-path"
+                  value={musicPath}
+                  onChange={(event) => setMusicPath(event.target.value)}
+                  className="font-mono"
+                  placeholder="/chemin/vers/musique.mp3"
+                />
+                {isTauri() ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={() => void handleMusicPick()}
+                  >
+                    Choisir…
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 

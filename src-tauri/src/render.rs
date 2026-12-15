@@ -1,5 +1,7 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -56,18 +58,100 @@ fn motion_filter(
     }
 }
 
-fn select_encoder(connection: &Connection) -> ApiResult<String> {
-    let diagnostic = binaries::diagnose(connection);
-    if diagnostic.hardware_encoders.libx264 {
-        Ok("libx264".to_string())
-    } else if diagnostic.hardware_encoders.libopenh264 {
-        Ok("libopenh264".to_string())
-    } else {
-        Err(ApiError::new(
-            "FFMPEG_ENCODER_MISSING",
-            "Aucun encodeur H.264 disponible (libx264/libopenh264)",
-        ))
+fn hardware_encoder_usable(ffmpeg: &Path, encoder: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<(PathBuf, String), bool>>> = OnceLock::new();
+    let key = (ffmpeg.to_path_buf(), encoder.to_string());
+    if let Ok(cache) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+        if let Some(result) = cache.get(&key) {
+            return *result;
+        }
     }
+    let result = Command::new(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:r=5:d=0.2",
+            "-frames:v",
+            "1",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+    if let Ok(mut cache) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+        cache.insert(key, result);
+    }
+    result
+}
+
+fn encoder_candidates(connection: &Connection, ffmpeg: &Path) -> ApiResult<Vec<String>> {
+    let diagnostic = binaries::diagnose(connection);
+    let hw = &diagnostic.hardware_encoders;
+    let mut candidates = Vec::new();
+    if cfg!(target_os = "macos")
+        && hw.h264_videotoolbox
+        && hardware_encoder_usable(ffmpeg, "h264_videotoolbox")
+    {
+        candidates.push("h264_videotoolbox".to_string());
+    }
+    if hw.h264_nvenc && hardware_encoder_usable(ffmpeg, "h264_nvenc") {
+        candidates.push("h264_nvenc".to_string());
+    }
+    if hw.h264_qsv && hardware_encoder_usable(ffmpeg, "h264_qsv") {
+        candidates.push("h264_qsv".to_string());
+    }
+    if cfg!(windows) && hw.h264_amf && hardware_encoder_usable(ffmpeg, "h264_amf") {
+        candidates.push("h264_amf".to_string());
+    }
+    if hw.libx264 {
+        candidates.push("libx264".to_string());
+    }
+    if hw.libopenh264 {
+        candidates.push("libopenh264".to_string());
+    }
+    if candidates.is_empty() {
+        return Err(ApiError::new(
+            "FFMPEG_ENCODER_MISSING",
+            "Aucun encodeur H.264 disponible (libx264/libopenh264 ou matériel)",
+        ));
+    }
+    Ok(candidates)
+}
+
+fn append_encoder_args(args: &mut Vec<String>, encoder: &str, bitrate_kbps: i64, preview: bool) {
+    args.push("-c:v".to_string());
+    args.push(encoder.to_string());
+    if encoder == "libx264" {
+        args.push("-preset".to_string());
+        args.push(if preview { "ultrafast" } else { "veryfast" }.to_string());
+        if preview {
+            args.push("-crf".to_string());
+            args.push("30".to_string());
+        }
+    }
+    if !(preview && encoder == "libx264") {
+        let bitrate = if preview { 800 } else { bitrate_kbps };
+        args.push("-b:v".to_string());
+        args.push(format!("{bitrate}k"));
+        if !preview {
+            args.push("-maxrate".to_string());
+            args.push(format!("{bitrate}k"));
+            args.push("-bufsize".to_string());
+            args.push(format!("{}k", bitrate * 2));
+        }
+    }
+    args.push("-pix_fmt".to_string());
+    args.push("yuv420p".to_string());
 }
 
 fn platform_ids_for_render(
@@ -348,52 +432,53 @@ fn render_one(
     args.push(format!("{audio_index}:a"));
     args.push("-t".to_string());
     args.push(escape_number(duration_s));
-    let encoder = select_encoder(connection)?;
-    args.push("-c:v".to_string());
-    args.push(encoder.clone());
-    if encoder == "libx264" {
-        args.push("-preset".to_string());
-        args.push("veryfast".to_string());
+    let candidates = encoder_candidates(connection, &ffmpeg)?;
+    let mut last_error = String::new();
+    let mut rendered = false;
+    for (index, encoder) in candidates.iter().enumerate() {
+        let mut attempt_args = args.clone();
+        append_encoder_args(&mut attempt_args, encoder, platform.bitrate_kbps, false);
+        attempt_args.extend([
+            "-c:a".to_string(),
+            platform.audio_codec.clone(),
+            "-ar".to_string(),
+            platform.audio_sample_rate.to_string(),
+            "-b:a".to_string(),
+            "192k".to_string(),
+            "-ac".to_string(),
+            "2".to_string(),
+        ]);
+        if platform.faststart {
+            attempt_args.push("-movflags".to_string());
+            attempt_args.push("+faststart".to_string());
+        }
+        attempt_args.push(output_path.to_string_lossy().to_string());
+        let output = Command::new(&ffmpeg)
+            .args(&attempt_args)
+            .current_dir(&out_dir)
+            .output()
+            .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Rendu ffmpeg: {error}")))?;
+        if output.status.success() {
+            rendered = true;
+            break;
+        }
+        last_error = String::from_utf8_lossy(&output.stderr)
+            .chars()
+            .take(1200)
+            .collect::<String>();
+        let _ = std::fs::remove_file(&output_path);
+        if index + 1 < candidates.len() {
+            log::warn!(
+                "encodage {} échoué, tentative avec {}",
+                encoder,
+                candidates[index + 1]
+            );
+        }
     }
-    args.push("-b:v".to_string());
-    args.push(format!("{}k", platform.bitrate_kbps));
-    args.push("-maxrate".to_string());
-    args.push(format!("{}k", platform.bitrate_kbps));
-    args.push("-bufsize".to_string());
-    args.push(format!("{}k", platform.bitrate_kbps * 2));
-    args.push("-pix_fmt".to_string());
-    args.push("yuv420p".to_string());
-    args.push("-c:a".to_string());
-    args.push(platform.audio_codec.clone());
-    args.push("-ar".to_string());
-    args.push(platform.audio_sample_rate.to_string());
-    args.push("-b:a".to_string());
-    args.push("192k".to_string());
-    args.push("-ar".to_string());
-    args.push(platform.audio_sample_rate.to_string());
-    args.push("-ac".to_string());
-    args.push("2".to_string());
-    if platform.faststart {
-        args.push("-movflags".to_string());
-        args.push("+faststart".to_string());
-    }
-    args.push(output_path.to_string_lossy().to_string());
-
-    let output = Command::new(&ffmpeg)
-        .args(&args)
-        .current_dir(&out_dir)
-        .output()
-        .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Rendu ffmpeg: {error}")))?;
-    if !output.status.success() {
+    if !rendered {
         return Err(ApiError::new(
             "FFMPEG_ERROR",
-            format!(
-                "Rendu ffmpeg échoué: {}",
-                String::from_utf8_lossy(&output.stderr)
-                    .chars()
-                    .take(1200)
-                    .collect::<String>()
-            ),
+            format!("Rendu ffmpeg échoué: {last_error}"),
         ));
     }
     let qa_report = qa::validate_render(
@@ -569,8 +654,8 @@ pub fn render_preview(
     };
     if needs_encode {
         let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)?;
-        let encoder = select_encoder(connection)?;
-        let mut args = vec![
+        let candidates = encoder_candidates(connection, &ffmpeg)?;
+        let base_args = vec![
             "-y".to_string(),
             "-loglevel".to_string(),
             "error".to_string(),
@@ -580,43 +665,48 @@ pub fn render_preview(
             "15".to_string(),
             "-vf".to_string(),
             "scale=360:-2".to_string(),
-            "-c:v".to_string(),
-            encoder.clone(),
-            "-pix_fmt".to_string(),
-            "yuv420p".to_string(),
         ];
-        if encoder == "libx264" {
-            args.push("-preset".to_string());
-            args.push("ultrafast".to_string());
-            args.push("-crf".to_string());
-            args.push("30".to_string());
-        } else {
-            args.push("-b:v".to_string());
-            args.push("800k".to_string());
+        let mut last_error = String::new();
+        let mut encoded = false;
+        for (index, encoder) in candidates.iter().enumerate() {
+            let mut args = base_args.clone();
+            append_encoder_args(&mut args, encoder, 0, true);
+            args.extend([
+                "-c:a".to_string(),
+                "aac".to_string(),
+                "-b:a".to_string(),
+                "96k".to_string(),
+                "-movflags".to_string(),
+                "+faststart".to_string(),
+                preview_path.to_string_lossy().to_string(),
+            ]);
+            let output = Command::new(&ffmpeg)
+                .args(&args)
+                .output()
+                .map_err(|error| {
+                    ApiError::new("FFMPEG_ERROR", format!("Aperçu ffmpeg: {error}"))
+                })?;
+            if output.status.success() {
+                encoded = true;
+                break;
+            }
+            last_error = String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .take(500)
+                .collect::<String>();
+            let _ = std::fs::remove_file(&preview_path);
+            if index + 1 < candidates.len() {
+                log::warn!(
+                    "aperçu {} échoué, tentative avec {}",
+                    encoder,
+                    candidates[index + 1]
+                );
+            }
         }
-        args.extend([
-            "-c:a".to_string(),
-            "aac".to_string(),
-            "-b:a".to_string(),
-            "96k".to_string(),
-            "-movflags".to_string(),
-            "+faststart".to_string(),
-            preview_path.to_string_lossy().to_string(),
-        ]);
-        let output = Command::new(ffmpeg)
-            .args(&args)
-            .output()
-            .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Aperçu ffmpeg: {error}")))?;
-        if !output.status.success() {
+        if !encoded {
             return Err(ApiError::new(
                 "FFMPEG_ERROR",
-                format!(
-                    "Aperçu ffmpeg échoué: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                        .chars()
-                        .take(500)
-                        .collect::<String>()
-                ),
+                format!("Aperçu ffmpeg échoué: {last_error}"),
             ));
         }
     }
@@ -827,6 +917,21 @@ mod tests {
             assert_eq!(output.qa.probe.audio_codec.as_deref(), Some("aac"));
             assert!(output.qa.probe.faststart);
             assert_eq!(output.qa.frames.len(), 3);
+            assert!(
+                output
+                    .qa
+                    .checks
+                    .iter()
+                    .any(|check| check.name == "black_frames")
+            );
+            assert!(
+                output
+                    .qa
+                    .checks
+                    .iter()
+                    .any(|check| check.name == "freeze_frames")
+            );
+            assert!(output.qa.checks.iter().any(|check| check.name == "silence"));
             assert!(
                 Path::new(&paths.project_dir(&project.id).join(&output.relative_path)).is_file()
             );

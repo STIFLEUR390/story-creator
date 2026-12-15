@@ -62,6 +62,14 @@ pub struct RenderPreview {
     pub duration_ms: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFileSelection {
+    pub path: String,
+    pub name: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateProjectInput {
@@ -171,6 +179,10 @@ pub struct H264Encoders {
     pub libx264: bool,
     pub libopenh264: bool,
     pub h264_vaapi: bool,
+    pub h264_nvenc: bool,
+    pub h264_qsv: bool,
+    pub h264_videotoolbox: bool,
+    pub h264_amf: bool,
 }
 
 impl H264Encoders {
@@ -181,6 +193,18 @@ impl H264Encoders {
         }
         if self.libopenh264 {
             names.push("libopenh264".to_string());
+        }
+        if self.h264_videotoolbox {
+            names.push("h264_videotoolbox".to_string());
+        }
+        if self.h264_nvenc {
+            names.push("h264_nvenc".to_string());
+        }
+        if self.h264_qsv {
+            names.push("h264_qsv".to_string());
+        }
+        if self.h264_amf {
+            names.push("h264_amf".to_string());
         }
         if self.h264_vaapi {
             names.push("h264_vaapi".to_string());

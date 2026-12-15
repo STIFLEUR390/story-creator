@@ -29,8 +29,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useProjectOverview } from "@/hooks/use-project-overview"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { pickFile, pickTextFile, saveFile } from "@/lib/ipc/dialog"
 import { getMediaPreview } from "@/lib/ipc/library"
+import { exportProjectZip } from "@/lib/ipc/projects"
 import type { Project, ProjectOverview } from "@/lib/ipc/types"
+import { isTauri } from "@/lib/tauri"
 
 const textareaClassName =
   "min-h-28 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -100,12 +103,14 @@ function ProjectCard({
   onDuplicate,
   onDelete,
   onArchive,
+  onExport,
 }: {
   overview: ProjectOverview
   busy: boolean
   onDuplicate: (project: Project) => Promise<void>
   onDelete: (project: Project) => Promise<void>
   onArchive: (project: Project, archived: boolean) => Promise<void>
+  onExport: (project: Project) => Promise<void>
 }) {
   const { project } = overview
   return (
@@ -205,6 +210,15 @@ function ProjectCard({
             {project.isArchived ? "Désarchiver" : "Archiver"}
           </Button>
           <Button
+            variant="outline"
+            size="xs"
+            disabled={busy}
+            onClick={() => void onExport(project)}
+          >
+            <UploadIcon />
+            Exporter
+          </Button>
+          <Button
             variant="destructive"
             size="xs"
             disabled={busy}
@@ -282,6 +296,47 @@ export function ProjectDashboard() {
       setActionError(getIpcErrorMessage(cause))
     } finally {
       event.target.value = ""
+    }
+  }
+
+  async function handleDesktopTextPick() {
+    setActionError(null)
+    try {
+      const selection = await pickTextFile()
+      if (!selection) return
+      setSourceText(selection.content)
+      setImportedFileName(selection.name)
+      if (!name.trim()) {
+        setName(selection.name.replace(/\.[^.]+$/, ""))
+      }
+    } catch (cause) {
+      setActionError(getIpcErrorMessage(cause))
+    }
+  }
+
+  async function handleDesktopZipPick() {
+    setActionError(null)
+    try {
+      const selected = await pickFile("archive")
+      if (selected) setZipPath(selected)
+    } catch (cause) {
+      setActionError(getIpcErrorMessage(cause))
+    }
+  }
+
+  async function handleExport(project: Project) {
+    setBusyId(project.id)
+    setActionError(null)
+    setStatus(null)
+    try {
+      const destination = await saveFile("archive", `${project.name}.zip`)
+      if (!destination) return
+      await exportProjectZip(project.id, destination)
+      setStatus(`Projet exporté : ${destination}`)
+    } catch (cause) {
+      setActionError(getIpcErrorMessage(cause))
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -417,16 +472,28 @@ export function ProjectDashboard() {
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label htmlFor="dashboard-project-source">Texte source</Label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted">
-                  <UploadIcon className="size-3.5" />
-                  Importer un fichier texte
-                  <input
-                    type="file"
-                    accept=".txt,.md,.markdown,text/plain,text/markdown"
-                    className="sr-only"
-                    onChange={(event) => void handleFileImport(event)}
-                  />
-                </label>
+                {isTauri() ? (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    type="button"
+                    onClick={() => void handleDesktopTextPick()}
+                  >
+                    <UploadIcon />
+                    Choisir un fichier texte
+                  </Button>
+                ) : (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted">
+                    <UploadIcon className="size-3.5" />
+                    Importer un fichier texte
+                    <input
+                      type="file"
+                      accept=".txt,.md,.markdown,text/plain,text/markdown"
+                      className="sr-only"
+                      onChange={(event) => void handleFileImport(event)}
+                    />
+                  </label>
+                )}
               </div>
               <textarea
                 id="dashboard-project-source"
@@ -470,6 +537,15 @@ export function ProjectDashboard() {
                   placeholder="/chemin/vers/projet.zip"
                   className="font-mono"
                 />
+                {isTauri() ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={() => void handleDesktopZipPick()}
+                  >
+                    Choisir…
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   disabled={creating || !zipPath.trim()}
@@ -593,6 +669,7 @@ export function ProjectDashboard() {
                   : `Projet « ${project.name} » désarchivé.`
               )
             }
+            onExport={handleExport}
           />
         ))}
       </div>

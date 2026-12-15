@@ -22,8 +22,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { MediaLibraryApi } from "@/hooks/use-media-library"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { pickFile } from "@/lib/ipc/dialog"
 import { formatDuration } from "@/lib/format"
 import type { MediaAsset } from "@/lib/ipc/types"
+import { isTauri } from "@/lib/tauri"
 
 function AssetCard({
   asset,
@@ -153,6 +155,18 @@ export function StudioMedia({
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
 
+  async function handlePickFile() {
+    setError(null)
+    try {
+      const purpose =
+        kind === "image" ? "image" : kind === "audio" ? "audio" : "media"
+      const selected = await pickFile(purpose)
+      if (selected) setSourcePath(selected)
+    } catch (cause) {
+      setError(getIpcErrorMessage(cause))
+    }
+  }
+
   async function handleImport() {
     setBusy(true)
     setError(null)
@@ -209,13 +223,25 @@ export function StudioMedia({
           <div className="grid gap-3 md:grid-cols-[1fr_180px_auto] md:items-end">
             <div className="space-y-1.5">
               <Label htmlFor="media-import-path">Chemin du fichier</Label>
-              <Input
-                id="media-import-path"
-                value={sourcePath}
-                onChange={(event) => setSourcePath(event.target.value)}
-                className="font-mono"
-                placeholder="/chemin/vers/fichier.png"
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="media-import-path"
+                  value={sourcePath}
+                  onChange={(event) => setSourcePath(event.target.value)}
+                  className="font-mono"
+                  placeholder="/chemin/vers/fichier.png"
+                />
+                {isTauri() ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePickFile()}
+                  >
+                    Choisir…
+                  </Button>
+                ) : null}
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="media-import-kind">Type</Label>

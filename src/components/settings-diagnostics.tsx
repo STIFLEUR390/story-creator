@@ -15,7 +15,10 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useBinariesDiagnostic } from "@/hooks/use-binaries-diagnostic"
+import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { pickFile } from "@/lib/ipc/dialog"
 import type { BinaryInfo } from "@/lib/ipc/types"
+import { isTauri } from "@/lib/tauri"
 
 function BinaryStatus({ binary }: { binary: BinaryInfo }) {
   return (
@@ -68,28 +71,56 @@ function BinaryPathForm({
   onSave: (tool: "ffmpeg" | "ffprobe", path: string) => Promise<void>
 }) {
   const [value, setValue] = useState(initialValue)
+  const [pickError, setPickError] = useState<string | null>(null)
+
+  async function handlePick() {
+    setPickError(null)
+    try {
+      const selected = await pickFile("executable")
+      if (selected) setValue(selected)
+    } catch (cause) {
+      setPickError(getIpcErrorMessage(cause))
+    }
+  }
 
   return (
     <form
-      className="flex flex-col gap-2 sm:flex-row sm:items-end"
+      className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault()
         void onSave(tool, value)
       }}
     >
-      <div className="flex-1 space-y-1.5">
-        <Label htmlFor={`${tool}-path`}>{label}</Label>
-        <Input
-          id={`${tool}-path`}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          placeholder="Chemin vers le binaire (vide = sidecar intégré)"
-          className="font-mono"
-        />
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="flex-1 space-y-1.5">
+          <Label htmlFor={`${tool}-path`}>{label}</Label>
+          <Input
+            id={`${tool}-path`}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder="Chemin vers le binaire (vide = sidecar intégré)"
+            className="font-mono"
+          />
+        </div>
+        {isTauri() ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={() => void handlePick()}
+          >
+            Parcourir…
+          </Button>
+        ) : null}
+        <Button type="submit" variant="outline" disabled={saving}>
+          Appliquer
+        </Button>
       </div>
-      <Button type="submit" variant="outline" disabled={saving}>
-        Appliquer
-      </Button>
+      {pickError ? (
+        <p className="text-xs text-destructive" role="alert">
+          {pickError}
+        </p>
+      ) : null}
     </form>
   )
 }
@@ -174,6 +205,11 @@ export function SettingsDiagnostics() {
                     Aucun encodeur H.264 disponible.
                   </p>
                 )}
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Les encodeurs matériels détectés sont testés au rendu puis
+                  utilisés en priorité, avec repli automatique sur libx264 /
+                  libopenh264.
+                </p>
               </div>
               {diagnostic.errors.length ? (
                 <ul className="list-disc space-y-1 rounded-md bg-destructive/10 p-3 pl-6 text-sm text-destructive">

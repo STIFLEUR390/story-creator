@@ -16,8 +16,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useSoundtrack } from "@/hooks/use-soundtrack"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { pickFile } from "@/lib/ipc/dialog"
 import { formatDuration } from "@/lib/format"
 import type { MediaAsset, UpdateSoundtrackInput } from "@/lib/ipc/types"
+import { isTauri } from "@/lib/tauri"
 
 const selectClassName =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -184,13 +186,34 @@ export function StudioSoundtrack({
               <Label htmlFor="soundtrack-import-path">
                 Chemin du fichier audio
               </Label>
-              <Input
-                id="soundtrack-import-path"
-                value={sourcePath}
-                onChange={(event) => setSourcePath(event.target.value)}
-                className="font-mono"
-                placeholder="/chemin/vers/musique.mp3"
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="soundtrack-import-path"
+                  value={sourcePath}
+                  onChange={(event) => setSourcePath(event.target.value)}
+                  className="font-mono"
+                  placeholder="/chemin/vers/musique.mp3"
+                />
+                {isTauri() ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setActionError(null)
+                      void pickFile("audio")
+                        .then((selected) => {
+                          if (selected) setSourcePath(selected)
+                        })
+                        .catch((cause) =>
+                          setActionError(getIpcErrorMessage(cause))
+                        )
+                    }}
+                  >
+                    Choisir…
+                  </Button>
+                ) : null}
+              </div>
             </div>
             <label className="flex h-8 items-center gap-2 text-sm">
               <input

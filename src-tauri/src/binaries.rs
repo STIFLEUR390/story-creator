@@ -7,7 +7,15 @@ use crate::error::{ApiError, ApiResult};
 use crate::models::{BinariesDiagnostic, BinaryInfo, H264Encoders};
 use crate::storage::read_setting;
 
-const H264_ENCODER_NAMES: [&str; 3] = ["libx264", "libopenh264", "h264_vaapi"];
+const H264_ENCODER_NAMES: [&str; 7] = [
+    "libx264",
+    "libopenh264",
+    "h264_videotoolbox",
+    "h264_nvenc",
+    "h264_qsv",
+    "h264_amf",
+    "h264_vaapi",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryKind {
@@ -180,6 +188,10 @@ pub fn parse_encoders(output: &str) -> H264Encoders {
             "libx264" => encoders.libx264 = true,
             "libopenh264" => encoders.libopenh264 = true,
             "h264_vaapi" => encoders.h264_vaapi = true,
+            "h264_nvenc" => encoders.h264_nvenc = true,
+            "h264_qsv" => encoders.h264_qsv = true,
+            "h264_videotoolbox" => encoders.h264_videotoolbox = true,
+            "h264_amf" => encoders.h264_amf = true,
             _ => {}
         }
     }
@@ -469,14 +481,26 @@ mod tests {
 
     #[test]
     fn parses_h264_encoders() {
-        let sample = "Encoders:\n V..... = Video\n ------\n V....D libx264              libx264 H.264\n V....D libopenh264          OpenH264\n V....D h264_vaapi           VAAPI\n A....D aac                  AAC\n";
+        let sample = "Encoders:\n V..... = Video\n ------\n V....D libx264              libx264 H.264\n V....D libopenh264          OpenH264\n V....D h264_vaapi           VAAPI\n V....D h264_nvenc           NVENC\n V....D h264_qsv             QSV\n V....D h264_videotoolbox    VideoToolbox\n V....D h264_amf             AMF\n A....D aac                  AAC\n";
         let encoders = parse_encoders(sample);
         assert!(encoders.libx264);
         assert!(encoders.libopenh264);
         assert!(encoders.h264_vaapi);
+        assert!(encoders.h264_nvenc);
+        assert!(encoders.h264_qsv);
+        assert!(encoders.h264_videotoolbox);
+        assert!(encoders.h264_amf);
         assert_eq!(
             encoders.available(),
-            vec!["libx264", "libopenh264", "h264_vaapi"]
+            vec![
+                "libx264",
+                "libopenh264",
+                "h264_videotoolbox",
+                "h264_nvenc",
+                "h264_qsv",
+                "h264_amf",
+                "h264_vaapi"
+            ]
         );
     }
 

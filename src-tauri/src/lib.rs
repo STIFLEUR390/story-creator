@@ -89,6 +89,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(external_navigation_plugin())
@@ -137,6 +138,9 @@ pub fn run() {
             commands::projects::project_set_provider,
             commands::projects::project_set_archived,
             commands::security::open_external_url,
+            commands::dialog::dialog_pick_file,
+            commands::dialog::dialog_pick_text_file,
+            commands::dialog::dialog_save_file,
             commands::notifications::notification_permission,
             commands::notifications::notification_request_permission,
             commands::notifications::notification_send,

@@ -109,6 +109,10 @@ export type H264Encoders = {
   libx264: boolean
   libopenh264: boolean
   h264_vaapi: boolean
+  h264_nvenc: boolean
+  h264_qsv: boolean
+  h264_videotoolbox: boolean
+  h264_amf: boolean
 }
 
 export type BinariesDiagnostic = {
@@ -943,6 +947,12 @@ export type RenderPreview = {
   dataUrl: string
   bytes: number
   durationMs: number
+}
+
+export type TextFileSelection = {
+  path: string
+  name: string
+  content: string
 }
 
 export type NotificationPermission = "granted" | "denied" | "prompt"

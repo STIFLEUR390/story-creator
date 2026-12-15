@@ -150,6 +150,9 @@ L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les co
 | `settings_binaries_diagnostic`    | —                                                       | `BinariesDiagnostic`                | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs.       |
 | `settings_system_diagnostic`      | —                                                       | `SystemDiagnostic`                  | Espace disque et permissions données/cache/temp.                 |
 | `settings_preview_cache_file`     | `{ path }`                                              | `MediaPreview`                      | Aperçu image/audio limité au dossier `cache/` applicatif.        |
+| `dialog_pick_file`                | `{ purpose }`                                           | `string \| null`                    | Dialogue natif : text/image/audio/media/archive/executable.      |
+| `dialog_pick_text_file`           | —                                                       | `TextFileSelection \| null`         | Dialogue natif + lecture texte UTF-8 bornée à 1,5 Mo.            |
+| `dialog_save_file`                | `{ purpose, defaultName? }`                             | `string \| null`                    | Dialogue natif d'enregistrement (archive zip).                   |
 | `settings_set_binary_path`        | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic`                | Vide/`null` efface ; chemin exécutable validé.                   |
 | `open_external_url`               | `{ url }`                                               | `void`                              | Liens `http(s)`/`mailto`/`tel` uniquement, identifiants refusés. |
 | `notification_permission`         | —                                                       | `"granted" \| "denied" \| "prompt"` | État de permission des notifications système.                    |
@@ -322,11 +325,11 @@ Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>
 - `src/lib/ipc/bible.ts`, `script.ts`, `storyboard.ts` : bible/personnages, scénario, storyboard.
 - `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
 - `src/lib/ipc/platform.ts`, `subtitles.ts`, `render.ts` : plateformes/animations, sous-titres, rendu/QA.
-- `src/lib/ipc/notifications.ts`, `updater.ts` : notifications système et mise à jour manuelle.
+- `src/lib/ipc/notifications.ts`, `updater.ts`, `dialog.ts` : notifications système, mise à jour manuelle et sélecteurs de fichiers natifs.
 - Hooks : `useProjects`, `useProjectOverview`, `useJobs` (avec `loadLogs`), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (57 tests + 4 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones et rendu de 4 variantes 1080×1920 avec QA ffprobe/frames.
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (64 tests + 4 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires (dont encodeurs H.264 matériels), providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones, rendu de 4 variantes 1080×1920 avec QA ffprobe/frames/black/freeze/silence et aperçu vidéo, dialogues natifs.
 - Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.

@@ -1,4 +1,5 @@
 pub mod bible;
+pub mod dialog;
 pub mod jobs;
 pub mod library;
 pub mod media;
