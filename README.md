@@ -1,28 +1,44 @@
 # Story Creator
 
-Application desktop autonome (**Tauri 2** + **Astro 7 / React 19** + **Rust**) pour transformer un récit ou un conte en épisodes vidéo courts au format vertical 9:16, prêts pour TikTok, YouTube Shorts, Instagram Reels et Facebook Reels.
+Application desktop **local-first** pour transformer un conte ou un récit en épisodes vidéo courts au format vertical **9:16**, prêts pour TikTok, YouTube Shorts, Instagram Reels et Facebook Reels.
 
-Le projet est **local-first** : les projets, médias et l'état de l'application restent sur la machine (SQLite + fichiers dans le dossier de données applicatif). L'application embarque `ffmpeg` et `ffprobe` ; aucune installation système n'est nécessaire pour produire une vidéo.
+**Stack** : Tauri 2 · Rust · Astro 7 · React 19 · Tailwind v4 · SQLite · ffmpeg/ffprobe embarqués en sidecars.
+
+Les projets, médias et réglages restent sur la machine (SQLite + fichiers dans le dossier de données applicatif). Aucune installation système de ffmpeg n’est nécessaire pour produire une vidéo.
+
+## Fonctionnalités
+
+- **Gestion multi-projets** (`/`) : jaquette, plateformes, statut d’avancement, recherche, archivage, duplication, suppression, import de texte (collé ou fichier `.txt`/`.md`), import/export ZIP.
+- **Assistant de création** (`/wizard`) : cadrage (plateforme, format/durée, style, animations, voix, sous-titres, musique, estimations de coût/temps) → scénario → storyboard → génération voix/images/bande son → rendu, avec confirmation obligatoire avant chaque génération lourde.
+- **Moteur narratif** : bible projet (personnages, lieux, ton, époque, palette, style), découpage LLM en épisodes/scènes/lignes, édition manuelle, storyboard `ceil(durée / 3,6 s)` avec mapping scène → image → durée, prompts cohérents et regénération ciblée.
+- **Production média** : voix off ligne par ligne avec cache/reprise/timings, génération d’images par lots de 3 avec cache et retries, bibliothèque locale (favoris, aperçu, remplacement, suppression sûre), bande son (nappe synthétique ou musique importée, ducking, loudnorm -16 LUFS), planches contact et revue visuelle.
+- **Sous-titres ASS** : style par projet (police, taille, contour, couleurs, marges), safe zones par plateforme, découpage automatique, templates base / surlignage / kinétique, overlays titre/CTA.
+- **Storyboard & rendu** (`/storyboard`, `/studio`) : édition visuelle des plans avec vignettes, narration/sous-titres par plan, aperçu audio par ligne, aperçu vidéo ffmpeg, regénération/remplacement d’images, transitions/animations, file de jobs avec progression, logs, annulation et reprise.
+- **Exports plateformes** : TikTok, YouTube Shorts, Instagram Reels et Facebook Reels en 1080×1920, 30 fps, H.264/AAC 48 kHz, ~8 Mb/s, `faststart`, 30–90 s ; variantes multiples par épisode.
+- **QA automatique** : ffprobe (dimensions, fps, codecs, bitrate, faststart, durée), 3 frames clés, détection de plans noirs, images figées et silences, safe zones, durées de plans, marqueurs de revue ; erreurs bloquantes et avertissements dans l’UI.
+- **Réglages complets** (`/settings`) : fournisseurs IA et clés masquées, styles, voix, plateformes/animations, langue et thème, diagnostics ffmpeg/ffprobe + espace disque/permissions, échantillons chat/image/TTS avec aperçu, notifications système, mises à jour manuelles.
+- **Desktop** : instance unique, dialogues natifs (texte, média, musique, ZIP, binaires), notifications système, mises à jour signées **manuelles uniquement**, encodage H.264 matériel sondé avec repli logiciel.
 
 ## État du projet
 
 - **Phase 0 — Cadrage & architecture** : terminée.
 - **Phase 1 — Fondations Tauri** : terminée (stockage SQLite + fichiers, IPC typé, file de jobs persistante, sidecars ffmpeg).
-- **Phase 2 — Fournisseurs IA** : terminée (`genai` + profils OpenAI-like, clés dans le keyring OS + fallback env, presets de styles/prompts cohérents, TTS français `/audio/speech`, génération d'images avec cache/retries/concurrence 3).
-- **Phase 3 — Moteur narratif & storyboard** : terminée (bible projet personnages/lieux/ton/époque/palette, découpage LLM en épisodes/scènes/lignes, storyboard `ceil(durée/3,6 s)` avec mapping scène→image→durée, édition manuelle auto-sauvegardée, regénération ligne/prompt/image, focus de recadrage 9:16, invalidation des images lors des changements de bible).
-- **Phase 4 — Production média** : terminée (voix off ligne par ligne `<ep>-<NN>.wav` avec cache/reprise/timings, bibliothèque de médias locaux avec favoris/aperçu/suppression sûre/remplacement d'image, génération d'images par lots de 3 `<ep>-<NN>.png` avec reprise et timeouts, bande son nappe synthétique/musique/ducking/loudnorm -16 LUFS + aperçu, planches contact et revue visuelle avec marqueurs et regénération).
-- **Phase 5 — Montage & plateformes** : terminée (sous-titres ASS PlayRes réel + safe zones + découpage 42 caractères/2 lignes, presets plateformes TikTok/Shorts/Reels/Facebook 1080×1920 H.264/AAC 8 Mb/s faststart, animations/transitions/overlays avec 4 templates prévisualisables, moteur ffmpeg Ken Burns/xfade/mix audio, 4 exports par épisode et QA automatique ffprobe + frames clés + revue).
-- **Plugins desktop** : instance unique (focus de la fenêtre existante), dialogues natifs (import texte/zip/média/musique, export projet, choix des binaires), notifications système natives (fins de traitement en arrière-plan + test dans Réglages), mises à jour **manuelles uniquement** via `tauri-plugin-updater` signées et publiées par le workflow release.
-- **Qualité de rendu** : QA automatique ffprobe + frames clés + détection de plans noirs/images figées/silences, encodeurs H.264 matériels sondés et utilisés en priorité avec repli logiciel.
-- **Phase 6 — UI de production** : terminée (dashboard multi-projets avec jaquettes/statuts/recherche/archivage/import texte ou zip, assistant de création en 5 étapes avec estimations et confirmations, écran Storyboard & rendu avec éditeur visuel, aperçus audio/vidéo, file de jobs et logs, Réglages complets avec langue/thème, presets plateformes, diagnostics système et échantillons chat/image/TTS).
-- **Phases suivantes** : qualité/CI, packaging multi-plateformes et docs finales (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
+- **Phase 2 — Fournisseurs IA** : terminée (`genai` + profils OpenAI-like, keyring OS, TTS, images).
+- **Phase 3 — Moteur narratif & storyboard** : terminée.
+- **Phase 4 — Production média** : terminée.
+- **Phase 5 — Montage & plateformes** : terminée.
+- **Phase 6 — UI de production** : terminée (dashboard, assistant, storyboard/rendu, réglages complets).
+- **Plugins desktop** : instance unique, dialogues natifs, notifications, mises à jour manuelles signées.
+- **Qualité de rendu** : QA étendue et encodeurs H.264 matériels avec fallback.
+- **À venir (Phase 7)** : CI/tests frontend, packaging multi-plateformes et documentation finale — voir [docs/ROADMAP.md](docs/ROADMAP.md) et [A_FAIRE.md](A_FAIRE.md).
 
 Documentation :
 
 - [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) — cahier des charges fonctionnel et parcours UX.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture, modèle de données, stockage, jobs, binaires.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture, modèle de données, stockage, jobs, rendu, sécurité.
 - [docs/IPC.md](docs/IPC.md) — contrat des commandes Tauri et événements.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — phases et tâches détaillées.
+- [A_FAIRE.md](A_FAIRE.md) — checklist de vérification et configuration manuelle restante.
 
 ## Prérequis
 
@@ -60,75 +76,120 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Fournisseurs IA
 
-Le projet utilise une API **compatible OpenAI**. Deux fournisseurs sont prévus, dans cet ordre :
+Le projet utilise une API **compatible OpenAI** avec deux profils seedés, dans cet ordre :
 
-### 1. Priorité — passerelle locale FreeLLMAPI (compatible OpenAI)
+### 1. Priorité — passerelle FreeLLMAPI (compatible OpenAI)
 
-- **Base URL** : `https://ia-freellmapi.applix.fr/v1` (passerelle FreeLLMAPI distante ; en local, remplacer par `http://localhost:3001/v1` dans Réglages)
-- **Clé** : clé unifiée `freellmapi-…` récupérée dans la page **Keys** du dashboard. Elle est saisie dans **Réglages → Fournisseurs IA** (champ masqué) et stockée dans le **keyring OS** ; jamais dans les projets, exports, base SQLite, logs ou DebugPanel.
-- **Modèle par défaut** : `auto` (suit la chaîne de fallback active de la passerelle). On peut aussi forcer un profil : `auto:smart`, `auto:fast`, `auto:cheap`, `auto:reliable`, `auto:balanced`, ou `auto:<nom-du-profil>`.
-- **Endpoints utilisés** :
-  - `POST /v1/chat/completions` — texte, sorties structurées JSON (`genai` avec `ServiceTargetResolver`), tool calling.
-  - `GET /v1/models` (et `?execution_status=ready`) — test de connexion et validation des modèles configurés.
-  - `POST /v1/images/generations` — images (champ `image` pour les références personnages, extension FreeLLMAPI).
-  - `POST /v1/audio/speech` — synthèse vocale française (voix + instructions configurables, cache par hash, durée exacte via ffprobe).
-  - `GET /v1/docs` et `GET /v1/openapi.json` — visionneuse OpenAPI interactive.
-- **Notes d'intégration** :
-  - En streaming, chaque flux se termine par un chunk d'usage avec `choices: []` (à ignorer côté client).
-  - Les images peuvent être envoyées en `image_url` (`data:` base64 ou URL https) ; le routeur choisit un modèle compatible vision.
-  - `GET /v1/models?execution_status=ready` permet de ne proposer dans l'UI que les modèles exécutables immédiatement (`ready`, `needsKey`, `exhausted`).
-  - Les erreurs (401/402/429/5xx, réseau) déclenchent le retry/backoff puis le fallback vers le provider suivant.
+- **Base URL** : `https://ia-freellmapi.applix.fr/v1` (en local, remplaçable par `http://localhost:3001/v1` dans Réglages).
+- **Clé** : clé `freellmapi-…` saisie dans **Réglages → Fournisseurs IA** (champ masqué), stockée dans le **keyring OS** ; jamais dans les projets, exports, SQLite, logs ou DebugPanel.
+- **Modèle par défaut** : `auto` (ou `auto:smart`, `auto:fast`, `auto:cheap`, `auto:reliable`, `auto:balanced`, `auto:<profil>`).
+- **Endpoints** :
+  - `POST /v1/chat/completions` — texte, JSON structuré (`genai` + `ServiceTargetResolver`), tool calling.
+  - `GET /v1/models` — test de connexion et validation des modèles.
+  - `POST /v1/images/generations` — images (champ `image` pour les références personnages).
+  - `POST /v1/audio/speech` — synthèse vocale avec cache par hash et durée exacte ffprobe.
+  - `GET /v1/docs` et `GET /v1/openapi.json` — documentation OpenAPI.
 
 ### 2. Secours — OpenRouter
 
 - **Base URL** : `https://openrouter.ai/api/v1`
-- Même format compatible OpenAI (`/chat/completions`, `/images`, `/audio/speech`).
-- Utilisé automatiquement lorsque la passerelle locale est indisponible ou renvoie une erreur, ou choisi explicitement dans le profil fournisseur du projet (`project_set_provider`).
-- Pour les images, l'adaptateur OpenRouter appelle `POST /v1/images` avec `aspect_ratio`, `resolution`, `response_format` (`url`/`b64_json`) et `input_references` pour la cohérence des personnages ; l'adaptateur standard appelle `POST /v1/images/generations`.
-- Clé API stockée dans le keyring OS ; en développement, fallback possible via variable d'environnement (voir ci-dessous).
+- **Chat** : `POST /chat/completions` avec `openrouter/auto` (JSON structuré supporté).
+- **Images** : `POST /images` avec `google/gemini-2.5-flash-image` (`aspect_ratio`, `resolution`, `response_format`, `input_references`).
+- **TTS** : `POST /audio/speech` avec `fish-audio/s3-pro:free` (mp3/pcm) ; les voix OpenAI génériques (`nova`, `alloy`, `shimmer`, etc.) sont ignorées pour OpenRouter afin de laisser le modèle utiliser sa voix par défaut ou une voix spécifique.
+- **Catalogues** : `GET /models` est complété par `GET /images/models` et `GET /audio/speech/models` pour valider les modèles dédiés.
+- Utilisé automatiquement si FreeLLMAPI est indisponible ou en erreur, ou choisi explicitement comme provider du projet.
 
 ### Clés API et secrets
 
-- Stockage principal : keyring OS (`keyring` crate : Secret Service Linux, Keychain macOS, Credential Manager Windows), service `story-creator`, entrée par identifiant de provider.
-- Fallback développement documenté : `STORY_CREATOR_API_KEY_<ID_PROVIDER>` (caractères non alphanumériques remplacés par `_`), par exemple `STORY_CREATOR_API_KEY_FREELLMAPI` ou `STORY_CREATOR_API_KEY_OPENROUTER`.
-- Aucune clé n'est stockée dans SQLite, les manifests, les exports zip, les logs ou les événements du DebugPanel (`trackedInvoke` masque les champs `apiKey`, `password`, `secret`, `token`, `authorization`).
-- Supprimer une clé du keyring l'efface immédiatement (pas de cache) ; une variable d'environnement restée définie reste prioritaire en développement.
+- Stockage principal : keyring OS (`keyring` : Secret Service Linux, Keychain macOS, Credential Manager Windows), service `story-creator`, entrée par identifiant de provider.
+- Fallback développement : `STORY_CREATOR_API_KEY_<ID_PROVIDER>` (caractères non alphanumériques remplacés par `_`), par exemple `STORY_CREATOR_API_KEY_FREELLMAPI` ou `STORY_CREATOR_API_KEY_OPENROUTER`.
+- Aucune clé n’est stockée dans SQLite, les manifests, les exports ZIP, les logs ou les événements du DebugPanel (`trackedInvoke` masque `apiKey`, `password`, `secret`, `token`, `authorization`).
+- Supprimer une clé du keyring l’efface immédiatement ; une variable d’environnement définie reste prioritaire en développement.
 
 ### Styles, cohérence des prompts et voix
 
-- Presets de styles intégrés (peinture africaine cinématographique, photoréaliste, estampe, aquarelle, animation 2D) avec phrase de style fixe + suffixe anti-anachronisme/filigrane, éditables dans **Réglages → Styles**.
-- Constructeur de prompt (`prompt_build_image`) qui injecte automatiquement les descriptions stables des personnages et des lieux (table `locations`) à chaque scène, garantissant la cohérence d'un épisode à l'autre.
-- Presets de voix françaises seedés (voix `nova`/`alloy`/`shimmer` via `model: "auto"` FreeLLMAPI) + catalogue de voix disponibles ; synthèse via `/audio/speech` (`model: "auto"`, `voice`, `response_format: "wav"`) avec cache disque et durée exacte ffprobe. Pour les médias, FreeLLMAPI route avec `model: "auto"` vers ses fournisseurs activés (images retournées en JPEG/PNG converties en PNG canonique côté pipeline).
-
-En développement, les profils fournisseurs sont des lignes de `provider_configs` (nom, `base_url`, `kind`, modèles/capacités, priorité, activé, défaut) ; FreeLLMAPI a la priorité 10 et OpenRouter la priorité 20. **Aucune clé API n'est stockée en base, dans les manifests ou dans les exports**.
+- Presets de styles intégrés (peinture africaine cinématographique, photoréaliste, estampe, aquarelle, animation 2D) avec phrase de style + suffixe anti-anachronisme/filigrane, éditables dans **Réglages → Styles**.
+- Constructeur de prompt (`prompt_build_image`) injectant automatiquement les descriptions stables des personnages et des lieux à chaque scène.
+- Profils de voix françaises seedés (`nova`/`alloy`/`shimmer`, `model: "auto"`) + catalogue de voix ; synthèse via `/audio/speech` avec cache disque et durée exacte ffprobe.
+- Images retournées en JPEG/PNG converties en PNG canonique côté pipeline ; reprises et cache par hash.
 
 ## Architecture en bref
 
 ```
 src/                         Front Astro + React (pages, composants, hooks)
+├── pages/                   index, wizard, storyboard, studio, settings
+├── components/              dashboard projets, assistant, studio, réglages, job queue, aperçus
+├── hooks/                   état et actions (projets, scénario, storyboard, jobs, rendu, voix…)
 └── lib/ipc/                 Types et services Tauri typés (via trackedInvoke)
 src-tauri/
-├── migrations/0001_init.sql Schéma SQLite initial (projets, épisodes, scènes, lignes, assets, jobs…)
+├── migrations/              0001_init … 0006_phase6 (SQLite versionné)
 └── src/
-    ├── lib.rs               Démarrage Tauri, état applicatif, commandes IPC
+    ├── lib.rs               Démarrage Tauri, plugins, état applicatif, commandes IPC
     ├── db.rs                SQLite + migrations versionnées
-    ├── storage.rs           Projets, manifeste JSON, export/import zip, nettoyage
+    ├── storage.rs           Projets, manifeste JSON, export/import ZIP, archivage, nettoyage
+    ├── security.rs          Validation IDs/chemins/SSRF/settings/archive/confidentialité
     ├── jobs.rs              File de jobs persistante (progression, logs, annulation, retry, reprise)
-    ├── binaries.rs          Résolution et diagnostic ffmpeg/ffprobe + encodeurs H.264 + durée audio
+    ├── binaries.rs          Diagnostic ffmpeg/ffprobe + encodeurs H.264 (logiciels et matériels)
     ├── secrets.rs           Clés API via keyring OS + fallback variables d'environnement
-    ├── providers.rs         Profils OpenAI-like, test/validation des modèles, texte via genai, fallback
-    ├── presets.rs           Styles, lieux, profils de voix et catalogue TTS français
+    ├── providers.rs         Profils OpenAI-like, catalogues, test, texte via genai, fallback
+    ├── presets.rs           Styles, lieux, profils de voix et catalogue TTS
     ├── prompts.rs           Constructeur de prompt cohérent (style + personnages + lieux)
     ├── images.rs            Génération d'images multi-adaptateurs, cache, retries, concurrence 3
     ├── tts.rs               Synthèse vocale /audio/speech, cache par hash, durée ffprobe
-    ├── ai_http.rs           Client HTTP partagé (timeout, retries/backoff, erreurs normalisées)
-    └── commands/            Commandes par domaine (projects, jobs, settings, providers, styles, media)
+    ├── script.rs            Découpage LLM, édition épisodes/scènes/lignes
+    ├── storyboard.rs        Plans, prompts, regénération d'images, focus 9:16
+    ├── voice.rs             Voix off canonique par ligne + timings
+    ├── soundtrack.rs        Nappe/musique, ducking, loudnorm -16 LUFS
+    ├── subtitles.rs         Styles ASS, polices, safe zones, génération .ass
+    ├── platform.rs          Presets plateformes, animations, overrides de scènes
+    ├── render.rs            Moteur ffmpeg : Ken Burns/xfade, ASS, mix, H.264/AAC, aperçu
+    ├── qa.rs                QA ffprobe/frames/black/freeze/silence/revue
+    ├── review.rs            Planches contact et revue visuelle
+    ├── tauri plugins        single-instance, dialog, notification, updater, opener, log
+    └── commands/            Commandes par domaine (projects, dialog, jobs, settings, providers,
+                             media, storyboard, render, notifications, updater, etc.)
 scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 ```
 
 - Données : `story-creator.db` + `projects/<id>/` (`manifest.json`, `media/img`, `media/audio`, `out`, `cache`) dans le dossier app data.
-- Écran `/studio` : création/selection de projet, texte source, bible (personnages, lieux, ton, époque, palette, style), bibliothèque de médias (import local sans IA, favoris, aperçu, suppression sûre), scénario éditable (épisodes/scènes/lignes, réordonnancement, ajout/suppression, regénération LLM d'une ligne), voix off de l'épisode (cache/reprise/timings) et storyboard par épisode (mapping scène→image→durée, génération d'images manquantes par lots de 3, prompts éditables, regénération prompt/image, remplacement par média importé, focus 9:16, revue visuelle + planche contact), bande son (nappe synthétique/musique, ducking, volumes, loudnorm -16 LUFS, aperçu audio et mix), sous-titres ASS, animations/transitions prévisualisables et rendu multi-plateformes avec QA automatique (ffprobe, frames clés, avertissements/erreurs).
-- Écran `/settings` : fournisseurs IA + clés masquées + test de connexion, styles, voix off, notifications système (activation + test), mises à jour manuelles (vérification/installation à la demande, aucune auto), diagnostic ffmpeg/ffprobe et chemins personnalisés.
-- Instance unique : une seconde ouverture réactive la fenêtre existante au lieu de lancer un doublon.
-- Mises à jour signées : `bunx tauri signer generate -w updater.key` pour la paire de clés ; la clé publique va dans `plugins.updater.pubkey`, la clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (ne jamais la committer). Le workflow release publie les artefacts `.sig` et `latest.json` ; l'application ne vérifie une mise à jour que depuis **Réglages → Mises à jour**.
+- Écrans :
+  - `/` : dashboard projets.
+  - `/wizard` : assistant de création.
+  - `/storyboard` : storyboard, lignes/sous-titres, aperçus et file de rendu.
+  - `/studio` : atelier complet (bible, médias, scénario, voix, storyboard, animations, sous-titres, bande son, rendu).
+  - `/settings` : fournisseurs, styles, voix, préférences, diagnostics, échantillons, notifications, mises à jour.
+- Instance unique : une seconde ouverture réactive la fenêtre existante.
+- Mises à jour signées : `bunx tauri signer generate -w updater.key` pour la paire de clés ; clé publique dans `plugins.updater.pubkey`, clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (ne jamais la committer). Le workflow release publie les artefacts `.sig` et `latest.json` ; l’application ne vérifie une mise à jour que depuis **Réglages → Mises à jour**.
 - DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.
+
+## Tests et vérifications
+
+```bash
+bun run lint
+bun run typecheck
+bun run build
+CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml -j 1
+```
+
+- Suite Rust : **64 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, scénario, storyboard, voix, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, rendu 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
+- Smoke tests réels optionnels :
+
+  ```bash
+  STORY_CREATOR_API_KEY_FREELLMAPI=... cargo test --manifest-path src-tauri/Cargo.toml \
+    real_freellmapi -- --ignored
+  STORY_CREATOR_API_KEY_OPENROUTER=... cargo test --manifest-path src-tauri/Cargo.toml \
+    real_openrouter -- --ignored
+  ```
+
+  Les smoke OpenRouter couvrent chat JSON structuré + validation des catalogues, image 9:16 et TTS avec profil de voix basculé sur OpenRouter.
+
+- Le workflow `.github/workflows/release.yml` (tags `v*` ou dispatch manuel) crée une release draft, signe les artefacts avec `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, publie `latest.json` et ajoute l’exécutable portable Windows.
+- Aucune CI n’est déclenchée sur simple push : voir [A_FAIRE.md](A_FAIRE.md) pour la checklist packaging/release/manuel.
+
+## Sécurité et limites connues
+
+- CSP stricte, `withGlobalTauri: false`, capabilities minimales, validation centralisée des chemins/URLs/archives, protection SSRF/DNS, dialogues et notifications encapsulés côté Rust.
+- Pas de STT/Whisper embarqué : les timings de sous-titres viennent des lignes TTS.
+- L’annulation d’un job de rendu est coopérative et n’interrompt pas un processus ffmpeg déjà lancé.
+- La détection de filigrane QA s’appuie sur les marqueurs de revue visuelle, pas sur de la vision par ordinateur.
+- La résolution DNS est contrôlée avant requête mais reqwest résout à nouveau (risque résiduel de rebinding DNS).
