@@ -197,7 +197,7 @@ cargo audit --file src-tauri/Cargo.lock
   Les smoke OpenRouter couvrent chat JSON structuré + validation des catalogues, image 9:16 et TTS avec profil de voix basculé sur OpenRouter.
 
 - La CI `.github/workflows/ci.yml` tourne sur `push` (master) et `pull_request` : lint, typecheck, `bun test`, build front, `cargo fmt --check`, `cargo clippy`, `cargo test --locked` et build Tauri Linux avec sidecars.
-- Le workflow `.github/workflows/release.yml` (tags `v*` ou dispatch manuel) télécharge les sidecars ffmpeg/ffprobe pour chaque cible, vérifie leur présence/encodeurs H.264, crée une release draft, signe les artefacts avec `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, publie `latest.json` et ajoute l’exécutable portable Windows.
+- Le workflow `.github/workflows/release.yml` (tags `v*` ou dispatch manuel) télécharge les sidecars ffmpeg/ffprobe pour chaque cible, vérifie leur présence/encodeurs H.264, crée une release draft, signe les artefacts avec `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, publie `latest.json` (Linux AppImage/deb/rpm, Windows NSIS, macOS app+dmg) et ajoute l’exécutable portable Windows.
 - Checklist manuelle restante (secrets GitHub, tests OS réels, notifications, mises à jour) : [A_FAIRE.md](A_FAIRE.md).
 
 ## Sécurité et limites connues

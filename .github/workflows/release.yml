@@ -41,7 +41,7 @@ jobs:
             portableUpload: false
           - name: "Linux"
             platform: "ubuntu-22.04"
-            args: "--bundles appimage,deb"
+            args: "--bundles appimage,deb,rpm"
             rustTargets: ""
             rustTarget: "x86_64-unknown-linux-gnu"
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"

@@ -15,7 +15,7 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 - [x] Aligner les versions : `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` et `Cargo.lock` sont en `0.1.0`.
 - [ ] Vérifier que `bundle.createUpdaterArtifacts: true` produit bien les artefacts + fichiers `.sig` sur Windows, macOS et Linux.
 - [x] Workflow release : téléchargement des sidecars ffmpeg/ffprobe par cible (`bun run fetch:ffmpeg -- --target=...`) et vérification version/encodeur H.264 avant build.
-- [ ] Vérifier que `uploadUpdaterJson: true` publie/agrège correctement `latest.json` pour toutes les plateformes du matrix (Windows NSIS, macOS aarch64/x86_64, Linux AppImage/deb).
+- [ ] Vérifier que `uploadUpdaterJson: true` publie/agrège correctement `latest.json` pour toutes les plateformes du matrix (Windows NSIS, macOS aarch64/x86_64, Linux AppImage/deb/rpm).
 - [ ] Publier une release de test (le workflow crée un draft) puis la publier : l'endpoint `https://github.com/STIFLEUR390/story-creator/releases/latest/download/latest.json` ne fonctionne qu'avec une release publiée.
 - [ ] Vérifier le contenu de `latest.json` : version, notes, `pub_date`, URL des bundles et signatures pour chaque plateforme.
 - [ ] Vérifier la signature macOS : le workflow utilise actuellement `APPLE_SIGNING_IDENTITY: "-"` (ad-hoc) ; contrôler si une identité Developer ID + notarisation est nécessaire pour les mises à jour macOS.
