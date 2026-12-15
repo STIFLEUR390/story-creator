@@ -24,7 +24,7 @@ import {
   areJobNotificationsEnabled,
   setJobNotificationsEnabled,
 } from "@/lib/notifications"
-import { isTauri } from "@/lib/tauri"
+import { isTauri, useIsTauri } from "@/lib/tauri"
 
 const PERMISSION_LABELS: Record<NotificationPermission, string> = {
   granted: "Autorisées",
@@ -33,6 +33,7 @@ const PERMISSION_LABELS: Record<NotificationPermission, string> = {
 }
 
 export function SettingsNotifications() {
+  const tauri = useIsTauri()
   const [permission, setPermission] = useState<NotificationPermission | null>(
     null
   )
@@ -127,7 +128,7 @@ export function SettingsNotifications() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4" aria-live="polite">
-        {!isTauri() ? (
+        {!tauri ? (
           <p className="text-sm text-muted-foreground">
             Disponible uniquement dans l’application desktop.
           </p>
@@ -157,7 +158,7 @@ export function SettingsNotifications() {
             <Button
               variant="outline"
               size="sm"
-              disabled={!isTauri() || busy}
+              disabled={!tauri || busy}
               onClick={() => void requestPermission()}
             >
               Demander l’autorisation
@@ -166,7 +167,7 @@ export function SettingsNotifications() {
           <Button
             variant="outline"
             size="sm"
-            disabled={!isTauri() || busy}
+            disabled={!tauri || busy}
             onClick={() => void sendTest()}
           >
             <SendIcon />

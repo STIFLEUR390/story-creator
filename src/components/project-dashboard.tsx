@@ -33,7 +33,7 @@ import { pickFile, pickTextFile, saveFile } from "@/lib/ipc/dialog"
 import { getMediaPreview } from "@/lib/ipc/library"
 import { exportProjectZip } from "@/lib/ipc/projects"
 import type { Project, ProjectOverview } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 
 const textareaClassName =
   "min-h-28 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -226,6 +226,7 @@ function ProjectCard({
 }
 
 export function ProjectDashboard() {
+  const tauri = useIsTauri()
   const {
     overviews,
     loading,
@@ -473,7 +474,7 @@ export function ProjectDashboard() {
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label htmlFor="dashboard-project-source">Texte source</Label>
-                {isTauri() ? (
+                {tauri ? (
                   <Button
                     variant="outline"
                     size="xs"
@@ -538,7 +539,7 @@ export function ProjectDashboard() {
                   placeholder="/chemin/vers/projet.zip"
                   className="font-mono"
                 />
-                {isTauri() ? (
+                {tauri ? (
                   <Button
                     variant="outline"
                     type="button"

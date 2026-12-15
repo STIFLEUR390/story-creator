@@ -18,7 +18,7 @@ import { useBinariesDiagnostic } from "@/hooks/use-binaries-diagnostic"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { pickFile } from "@/lib/ipc/dialog"
 import type { BinaryInfo } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 
 function BinaryStatus({ binary }: { binary: BinaryInfo }) {
   return (
@@ -70,6 +70,7 @@ function BinaryPathForm({
   saving: boolean
   onSave: (tool: "ffmpeg" | "ffprobe", path: string) => Promise<void>
 }) {
+  const tauri = useIsTauri()
   const [value, setValue] = useState(initialValue)
   const [pickError, setPickError] = useState<string | null>(null)
 
@@ -102,7 +103,7 @@ function BinaryPathForm({
             className="font-mono"
           />
         </div>
-        {isTauri() ? (
+        {tauri ? (
           <Button
             type="button"
             variant="outline"

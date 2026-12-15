@@ -16,9 +16,10 @@ import {
 import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { checkForUpdates, installUpdate } from "@/lib/ipc/updater"
 import type { UpdateCheckResult } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { isTauri, useIsTauri } from "@/lib/tauri"
 
 export function SettingsUpdates() {
+  const tauri = useIsTauri()
   const [currentVersion, setCurrentVersion] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
@@ -102,7 +103,7 @@ export function SettingsUpdates() {
         </div>
       </CardHeader>
       <CardContent className="space-y-3" aria-live="polite">
-        {!isTauri() ? (
+        {!tauri ? (
           <p className="text-sm text-muted-foreground">
             Disponible uniquement dans l’application desktop.
           </p>
@@ -111,7 +112,7 @@ export function SettingsUpdates() {
           <Button
             variant="outline"
             size="sm"
-            disabled={!isTauri() || checking || installing}
+            disabled={!tauri || checking || installing}
             onClick={() => void handleCheck()}
           >
             <RefreshCwIcon />
@@ -120,7 +121,7 @@ export function SettingsUpdates() {
           {result?.available ? (
             <Button
               size="sm"
-              disabled={!isTauri() || installing}
+              disabled={!tauri || installing}
               onClick={() => void handleInstall()}
             >
               <DownloadIcon />

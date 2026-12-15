@@ -25,7 +25,7 @@ import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { pickFile } from "@/lib/ipc/dialog"
 import { formatDuration } from "@/lib/format"
 import type { MediaAsset } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 
 function AssetCard({
   asset,
@@ -149,6 +149,7 @@ export function StudioMedia({
   projectId: string
   library: MediaLibraryApi
 }) {
+  const tauri = useIsTauri()
   const [sourcePath, setSourcePath] = useState("")
   const [kind, setKind] = useState("")
   const [busy, setBusy] = useState(false)
@@ -231,7 +232,7 @@ export function StudioMedia({
                   className="font-mono"
                   placeholder="/chemin/vers/fichier.png"
                 />
-                {isTauri() ? (
+                {tauri ? (
                   <Button
                     variant="outline"
                     type="button"

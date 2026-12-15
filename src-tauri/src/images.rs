@@ -822,6 +822,13 @@ mod tests {
             },
         )
         .unwrap();
+        // Isolate the test from any real API key present in the OS keyring.
+        connection
+            .execute(
+                "UPDATE provider_configs SET enabled = 0 WHERE id != ?1",
+                rusqlite::params![id],
+            )
+            .unwrap();
         (dir, Arc::new(Mutex::new(connection)), paths)
     }
 

@@ -27,12 +27,13 @@ import { generateImages, synthesizeSpeech } from "@/lib/ipc/media"
 import { generateProviderText } from "@/lib/ipc/providers"
 import { previewCacheFile } from "@/lib/ipc/settings"
 import type { ImageBatchItem, TtsSynthesizeResult } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 
 const selectClassName =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
 
 export function SettingsSamples() {
+  const tauri = useIsTauri()
   const { providers } = useProviders()
   const { voices } = useVoiceProfiles()
   const [providerId, setProviderId] = useState("")
@@ -145,7 +146,7 @@ export function SettingsSamples() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4" aria-live="polite">
-        {!isTauri() ? (
+        {!tauri ? (
           <p className="text-sm text-muted-foreground">
             Disponible uniquement dans l’application desktop.
           </p>
@@ -210,7 +211,7 @@ export function SettingsSamples() {
             />
             <Button
               variant="outline"
-              disabled={!isTauri() || busy !== null || !chatPrompt.trim()}
+              disabled={!tauri || busy !== null || !chatPrompt.trim()}
               onClick={() => void testChat()}
             >
               {busy === "chat" ? "Test…" : "Tester le chat"}
@@ -236,7 +237,7 @@ export function SettingsSamples() {
             />
             <Button
               variant="outline"
-              disabled={!isTauri() || busy !== null || !imagePrompt.trim()}
+              disabled={!tauri || busy !== null || !imagePrompt.trim()}
               onClick={() => void testImage()}
             >
               {busy === "image" ? "Génération…" : "Tester l’image"}
@@ -295,7 +296,7 @@ export function SettingsSamples() {
             />
             <Button
               variant="outline"
-              disabled={!isTauri() || busy !== null || !ttsText.trim()}
+              disabled={!tauri || busy !== null || !ttsText.trim()}
               onClick={() => void testTts()}
             >
               {busy === "tts" ? "Synthèse…" : "Tester la voix"}

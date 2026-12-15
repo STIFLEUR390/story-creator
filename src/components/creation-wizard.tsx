@@ -37,7 +37,7 @@ import { pickFile, pickTextFile } from "@/lib/ipc/dialog"
 import { updateProjectAnimation } from "@/lib/ipc/platform"
 import { createProject, updateProject } from "@/lib/ipc/projects"
 import type { Project } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 import { cn } from "@/lib/utils"
 
 const STEPS = [
@@ -104,6 +104,7 @@ function WizardCadrage({
   initialConfig?: WizardConfig | null
   onDone: (project: Project, config: WizardConfig) => void
 }) {
+  const tauri = useIsTauri()
   const { platforms, animations } = usePlatforms()
   const { styles } = useStylePresets()
   const { profiles } = useVoiceProfiles()
@@ -299,7 +300,7 @@ function WizardCadrage({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="wizard-source">Texte source</Label>
-              {isTauri() ? (
+              {tauri ? (
                 <Button
                   variant="outline"
                   size="xs"
@@ -458,7 +459,7 @@ function WizardCadrage({
                   className="font-mono"
                   placeholder="/chemin/vers/musique.mp3"
                 />
-                {isTauri() ? (
+                {tauri ? (
                   <Button
                     variant="outline"
                     type="button"

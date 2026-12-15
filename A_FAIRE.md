@@ -50,7 +50,7 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 ## 6. Vérifications de build et de packaging
 
 - [x] `cargo fmt --manifest-path src-tauri/Cargo.toml --check`
-- [x] `CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --locked -j 1` (72 tests OK, 7 smoke ignorés)
+- [x] `CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --locked -j 1` (73 tests OK, 7 smoke ignorés)
 - [x] `bun run lint`, `bun run typecheck`, `bun test` (18 tests), `bun run build`
 - [x] `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked` (avertissements non bloquants)
 - [x] `cargo audit --file src-tauri/Cargo.lock` (0 vulnérabilité ; 4 avertissements unmaintained transitoires) ; veille hebdomadaire `.github/workflows/deps.yml` + décision genai dans `docs/SECURITY_AUDIT.md` (STO-44).

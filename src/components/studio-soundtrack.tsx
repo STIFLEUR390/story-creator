@@ -19,7 +19,7 @@ import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { pickFile } from "@/lib/ipc/dialog"
 import { formatDuration } from "@/lib/format"
 import type { MediaAsset, UpdateSoundtrackInput } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { useIsTauri } from "@/lib/tauri"
 
 const selectClassName =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -78,6 +78,7 @@ export function StudioSoundtrack({
   episodeId: string
   audioAssets: MediaAsset[]
 }) {
+  const tauri = useIsTauri()
   const {
     settings,
     preview,
@@ -194,7 +195,7 @@ export function StudioSoundtrack({
                   className="font-mono"
                   placeholder="/chemin/vers/musique.mp3"
                 />
-                {isTauri() ? (
+                {tauri ? (
                   <Button
                     variant="outline"
                     type="button"

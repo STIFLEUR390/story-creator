@@ -5,7 +5,7 @@ Date : 2026-12-15. Périmètre : application desktop Tauri 2 (`src-tauri/`), fro
 ## 1. Vérifications automatisées
 
 - `cargo audit --file src-tauri/Cargo.lock` : **0 vulnérabilité connue** après correctif ; 4 avertissements « unmaintained » transitoires (`chrono`, `zbus_names`, `zvariant`, `zvariant_derive`).
-- Suite Rust : 72 tests actifs + 7 smoke réseau ignorés, dont `security::tests*` (SSRF, chemins, navigation), `storage` (import zip, symlinks, limites), `secrets` (keyring/fallback), `jobs`, `providers`, `render`, `qa`.
+- Suite Rust : 73 tests actifs + 7 smoke réseau ignorés, dont `security::tests*` (SSRF, chemins, navigation), `storage` (import zip, symlinks, limites), `secrets` (keyring/fallback), `jobs`, `providers`, `render`, `qa`.
 - CI `.github/workflows/ci.yml` : lint, typecheck, tests front, build front, `cargo fmt --check`, `cargo clippy`, `cargo test --locked`, build Tauri Linux.
 
 ## 2. Constats et correctifs
@@ -54,6 +54,16 @@ La clé actuelle `~/.tauri/story-creator.key` est sans mot de passe (convention 
 5. Mettre à jour la sauvegarde hors ligne (`STIFLEUR390/tauri-keys`) avec la nouvelle clé privée et le mot de passe, puis révoquer l'ancienne clé dans GitHub (`TAURI_SIGNING_PRIVATE_KEY` ne la contient plus).
 
 Tant que la rotation n'est pas exécutée, la clé sans mot de passe reste un risque accepté documenté dans `A_FAIRE.md`.
+
+## 3 quater. Correctifs issus de la validation E2E desktop (2026-12-15)
+
+Validation via le bridge MCP Tauri sur l'application desktop réelle (4 pages, providers FreeLLMAPI/OpenRouter réels, TTS local Piper, rendu 4 plateformes) :
+
+- Téléchargement des voix Piper : le client HTTP SSRF limitait les redirections à la même origine et bloquait le CDN HuggingFace → client dédié avec `Policy::limited(10)` pour les URLs fixes du catalogue (test de redirection cross-origin ajouté).
+- Aperçu de prononciation : résolution du profil de voix (input → projet → premier profil) et gating IPA sur voix locale installée.
+- Rendu : suppression d'un interblocage `render_start` (garde DB tenue pendant `jobs.submit`) et du deadlock du job de rendu (`context.progress()` verrouillait la même connexion DB que le handler) via connexion SQLite dédiée au rendu ; job et progression vérifiés (4 variantes QA OK).
+- UI : chargement du DebugPanel sans casser le rendu Astro dev (`main.astro`), hook `useIsTauri` (`useSyncExternalStore`) pour éliminer les erreurs d'hydratation SSR/client, `nativeButton={false}` sur les boutons-rendus en liens.
+- Tests : isolement des tests images du keyring OS (désactivation des providers seedés) pour ne pas appeler un vrai fournisseur en test.
 
 ## 4. Risques résiduels acceptés (documentés)
 

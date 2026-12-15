@@ -20,7 +20,7 @@ import {
 import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { getSystemDiagnostic } from "@/lib/ipc/settings"
 import type { SystemDiagnostic } from "@/lib/ipc/types"
-import { isTauri } from "@/lib/tauri"
+import { isTauri, useIsTauri } from "@/lib/tauri"
 
 function formatBytes(value: number) {
   if (!Number.isFinite(value) || value <= 0) return "0 o"
@@ -44,6 +44,7 @@ function WriteBadge({ label, ok }: { label: string; ok: boolean }) {
 }
 
 export function SettingsSystem() {
+  const tauri = useIsTauri()
   const [diagnostic, setDiagnostic] = useState<SystemDiagnostic | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -108,7 +109,7 @@ export function SettingsSystem() {
           <Button
             variant="outline"
             size="sm"
-            disabled={!isTauri() || loading}
+            disabled={!tauri || loading}
             onClick={() => void load()}
           >
             <RefreshCwIcon />
@@ -117,7 +118,7 @@ export function SettingsSystem() {
         </div>
       </CardHeader>
       <CardContent className="space-y-3" aria-live="polite">
-        {!isTauri() ? (
+        {!tauri ? (
           <p className="text-sm text-muted-foreground">
             Disponible uniquement dans l’application desktop.
           </p>
@@ -162,7 +163,7 @@ export function SettingsSystem() {
               <WriteBadge label="Temporaire" ok={diagnostic.tempWritable} />
             </div>
           </>
-        ) : isTauri() && loading ? (
+        ) : tauri && loading ? (
           <p className="text-sm text-muted-foreground">Analyse en cours…</p>
         ) : null}
       </CardContent>

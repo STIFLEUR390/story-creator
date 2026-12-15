@@ -402,6 +402,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_client_follows_cross_origin_redirect() {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let payload = b"redirected-voice".to_vec();
+        let payload_clone = payload.clone();
+        let target_handle = thread::spawn(move || {
+            let (mut stream, _) = target.accept().unwrap();
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload_clone.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&payload_clone);
+        });
+        let source = TcpListener::bind("127.0.0.1:0").unwrap();
+        let source_addr = source.local_addr().unwrap();
+        let source_handle = thread::spawn(move || {
+            let (mut stream, _) = source.accept().unwrap();
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let head = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/voice.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(head.as_bytes());
+        });
+        let dir = tempdir().unwrap();
+        let destination = dir.path().join("voice.bin");
+        let digest = format!("{:x}", Sha256::digest(&payload));
+        let cancel = AtomicBool::new(false);
+        let client = download_client().unwrap();
+        download_file(
+            &client,
+            &format!("http://{source_addr}/voice.bin"),
+            &destination,
+            &digest,
+            payload.len() as u64,
+            &cancel,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        source_handle.join().unwrap();
+        target_handle.join().unwrap();
+        assert_eq!(std::fs::read(&destination).unwrap(), payload);
+    }
+
+    #[tokio::test]
     async fn downloads_resumes_and_verifies_hash() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();

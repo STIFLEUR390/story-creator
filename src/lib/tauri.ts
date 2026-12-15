@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react"
 import { emit } from "@tauri-apps/api/event"
 import { invoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core"
 
@@ -48,6 +49,14 @@ export async function trackedEmit<T>(event: string, payload?: T) {
     payload: serializeDebugValue(payload),
     timestamp: new Date().toISOString(),
   })
+}
+
+export function useIsTauri(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => isTauri(),
+    () => false
+  )
 }
 
 export { isTauri }

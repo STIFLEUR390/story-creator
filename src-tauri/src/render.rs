@@ -670,10 +670,13 @@ pub fn run_render_job(context: &JobContext, paths: &StoragePaths) -> Result<Valu
         return Err("episodeId manquant".to_string());
     }
     context.log("info", "Préparation du rendu");
-    let connection = context
-        .db
-        .lock()
-        .map_err(|_| "Database lock poisoned".to_string())?;
+    // Separate connection: progress()/log() lock the shared DB, so holding that
+    // mutex here would deadlock the first progress callback.
+    let connection = Connection::open(&paths.db_path)
+        .map_err(|error| format!("Ouverture base de rendu: {error}"))?;
+    connection
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| format!("Configuration base de rendu: {error}"))?;
     let mut progress = |percent: f64, message: &str| {
         context.progress(percent * 100.0);
         context.log("info", message);

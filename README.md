@@ -190,7 +190,7 @@ cargo audit --file src-tauri/Cargo.lock
 ```
 
 - Suite frontend : **18 tests** `bun test` (formatage, redaction des secrets, messages d'erreur IPC, hooks IPC `useProjects`/`useScriptEditor`/`useStoryboard`/`useJobs`/`useRender`, parcours wizard/storyboard/fournisseurs avec happy-dom + Testing Library).
-- Suite Rust : **72 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs/annulation effective, binaires, providers/fallback/genai, presets/prompts, TTS cloud et **local Piper factice**, lexique de prononciation, téléchargement/reprise/hash des voix, images, bible, scénario, storyboard, voix off cache/reprise, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, **golden render** + 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
+- Suite Rust : **73 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs/annulation effective, binaires, providers/fallback/genai, presets/prompts, TTS cloud et **local Piper factice**, lexique de prononciation, téléchargement/reprise/hash des voix, images, bible, scénario, storyboard, voix off cache/reprise, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, **golden render** + 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
 - Smoke tests réels optionnels :
 
   ```bash
