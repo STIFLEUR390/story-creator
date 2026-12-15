@@ -85,8 +85,9 @@ pub async fn local_tts_download_voice(
             "downloading",
             None,
         );
+        let client = local_tts::download_client()?;
         local_tts::download_file(
-            &state.http,
+            &client,
             &voice.url,
             &model_path,
             &voice.sha256,
@@ -112,7 +113,7 @@ pub async fn local_tts_download_voice(
             None,
         );
         local_tts::download_file(
-            &state.http,
+            &client,
             &voice.config_url,
             &config_path,
             &voice.config_sha256,

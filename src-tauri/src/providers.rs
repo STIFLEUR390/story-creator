@@ -442,14 +442,20 @@ pub async fn test_provider_connection(
     };
 
     if provider.kind == "local-piper" {
+        let catalog = provider.models.tts.clone();
+        let validation = ProviderModelValidation {
+            text: validate_model_list(&provider.models.text, &catalog),
+            image: validate_model_list(&provider.models.image, &catalog),
+            tts: validate_model_list(&provider.models.tts, &catalog),
+        };
         return ProviderConnectionTest {
             ok: true,
             provider_id: provider.id.clone(),
             status: None,
             latency_ms: started.elapsed().as_millis() as u64,
             message: "TTS local Piper (hors ligne, sans clé API)".to_string(),
-            models_count: provider.models.tts.len(),
-            available_models: provider.models.tts.clone(),
+            models_count: catalog.len(),
+            available_models: catalog,
             validation,
         };
     }

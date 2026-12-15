@@ -15,8 +15,11 @@ fn lock_db(state: &AppState) -> ApiResult<std::sync::MutexGuard<'_, rusqlite::Co
 
 #[tauri::command]
 pub fn render_start(input: RenderInput, state: State<'_, AppState>) -> ApiResult<Job> {
-    let connection = lock_db(&state)?;
-    render::render_start(&connection, &state.jobs, input)
+    let project_id = {
+        let connection = lock_db(&state)?;
+        render::episode_project_id(&connection, &input.episode_id)?
+    };
+    render::render_start(&state.jobs, project_id, input)
 }
 
 #[tauri::command]

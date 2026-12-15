@@ -3,10 +3,7 @@ import "@/styles/global.css"
 import { ExternalLinkGuard } from "@/components/external-link-guard"
 import { JobNotifications } from "@/components/job-notifications"
 import { PreferencesSync } from "@/components/preferences-sync"
-
-const DebugPanel = import.meta.env.DEV
-  ? (await import("@/dev/debug-panel")).DebugPanel
-  : null
+import { DebugPanel } from "@/dev/debug-panel"
 ---
 
 <html lang="fr">
@@ -21,7 +18,7 @@ const DebugPanel = import.meta.env.DEV
       <PreferencesSync client:load />
       <ExternalLinkGuard client:load />
       <JobNotifications client:load />
-      {DebugPanel ? <DebugPanel client:load /> : null}
+      {import.meta.env.DEV ? <DebugPanel client:load /> : null}
       <slot />
     </main>
   </body>

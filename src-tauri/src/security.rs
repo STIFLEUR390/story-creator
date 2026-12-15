@@ -320,7 +320,7 @@ pub fn is_internal_navigation_url(url: &Url, dev_mode: bool) -> bool {
             dev_mode
                 && matches!(url.scheme(), "http" | "https")
                 && matches!(url.host_str(), Some("localhost") | Some("127.0.0.1"))
-                && url.port_or_known_default() == Some(3000)
+                && matches!(url.port_or_known_default(), Some(3000) | Some(3001))
         }
     }
 }

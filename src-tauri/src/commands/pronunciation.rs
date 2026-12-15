@@ -81,9 +81,20 @@ pub async fn pronunciation_synthesize_preview(
     state: State<'_, AppState>,
 ) -> ApiResult<PronunciationSynthesizePreview> {
     let db = Arc::clone(&state.db);
-    let (transformed, applied_rules, allow_ipa) = {
+    let (transformed, applied_rules, allow_ipa, resolved_profile_id) = {
         let connection = lock_db(&state)?;
-        let profile = match input.voice_profile_id.as_deref() {
+        let project = crate::storage::get_project(&connection, &project_id)?;
+        let profile_id = input
+            .voice_profile_id
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .or(project.voice_profile_id.clone())
+            .or_else(|| {
+                presets::list_voice_profiles(&connection, Some(&project_id))
+                    .ok()
+                    .and_then(|profiles| profiles.into_iter().next().map(|profile| profile.id))
+            });
+        let profile = match profile_id.as_deref() {
             Some(profile_id) => Some(presets::get_voice_profile(&connection, profile_id)?),
             None => None,
         };
@@ -92,14 +103,21 @@ pub async fn pronunciation_synthesize_preview(
                 .as_ref()
                 .and_then(|profile| profile.provider_id.clone())
         });
-        let allow_ipa = pronunciation::allows_ipa(&connection, provider_id.as_deref());
+        let allow_ipa = pronunciation::allows_ipa(&connection, provider_id.as_deref())
+            && profile
+                .as_ref()
+                .and_then(|profile| profile.voice.as_deref())
+                .is_some_and(|voice| crate::local_tts::voice_installed(&state.paths, voice));
         let rules = pronunciation::list_rules(&connection, &project_id)?;
         let (transformed, applied) = pronunciation::apply_rules(&input.text, &rules, allow_ipa);
-        (transformed, applied, allow_ipa)
+        (transformed, applied, allow_ipa, profile_id)
     };
     let original = input.text.clone();
     let mut request = input;
     request.project_id = Some(project_id);
+    if request.voice_profile_id.is_none() {
+        request.voice_profile_id = resolved_profile_id;
+    }
     request.text = transformed.clone();
     request.response_format = Some("wav".to_string());
     let result = tts::synthesize_speech_default(db, &state.paths, &state.http, request).await?;

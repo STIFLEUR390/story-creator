@@ -798,19 +798,22 @@ pub fn render_preview(
     })
 }
 
-pub fn render_start(
-    connection: &Connection,
-    jobs: &std::sync::Arc<crate::jobs::JobManager>,
-    input: RenderInput,
-) -> ApiResult<crate::models::Job> {
-    let project_id: String = connection
+pub fn episode_project_id(connection: &Connection, episode_id: &str) -> ApiResult<String> {
+    connection
         .query_row(
             "SELECT project_id FROM episodes WHERE id = ?1",
-            params![input.episode_id],
+            params![episode_id],
             |row| row.get(0),
         )
         .optional()?
-        .ok_or_else(|| ApiError::not_found(format!("Episode '{}' not found", input.episode_id)))?;
+        .ok_or_else(|| ApiError::not_found(format!("Episode '{episode_id}' not found")))
+}
+
+pub fn render_start(
+    jobs: &std::sync::Arc<crate::jobs::JobManager>,
+    project_id: String,
+    input: RenderInput,
+) -> ApiResult<crate::models::Job> {
     let payload = serde_json::to_value(&input)?;
     jobs.submit(
         "render",

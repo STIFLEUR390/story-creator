@@ -169,6 +169,13 @@ fn sha256_file(path: &Path) -> ApiResult<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+pub fn download_client() -> ApiResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|error| ApiError::internal(format!("Client de téléchargement: {error}")))
+}
+
 pub async fn download_file(
     client: &reqwest::Client,
     url: &str,
