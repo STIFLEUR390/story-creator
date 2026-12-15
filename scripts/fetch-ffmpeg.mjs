@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   statSync,
 } from "node:fs"
@@ -64,16 +65,17 @@ function findFile(dir, fileName) {
   const stack = [dir]
   while (stack.length) {
     const current = stack.pop()
-    const result = spawnSync(
-      "find",
-      [current, "-type", "f", "-name", fileName],
-      { encoding: "utf8" }
-    )
-    if (result.status === 0) {
-      const matches = result.stdout.split("\n").filter(Boolean)
-      if (matches.length) return matches[0]
+    let entries
+    try {
+      entries = readdirSync(current, { withFileTypes: true })
+    } catch {
+      continue
     }
-    break
+    for (const entry of entries) {
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) stack.push(full)
+      else if (entry.isFile() && entry.name === fileName) return full
+    }
   }
   throw new Error(`Could not find ${fileName} in archive`)
 }
