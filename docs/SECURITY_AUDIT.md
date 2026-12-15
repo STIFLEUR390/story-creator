@@ -43,6 +43,7 @@ Date : 2026-12-15. Périmètre : application desktop Tauri 2 (`src-tauri/`), fro
 ## 5. Commandes de vérification
 
 ```bash
+bun run fetch:ffmpeg  # sidecars requis par build.rs/cargo test
 cargo audit --file src-tauri/Cargo.lock
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked

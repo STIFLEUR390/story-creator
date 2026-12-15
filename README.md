@@ -176,6 +176,7 @@ bun run lint
 bun run typecheck
 bun test
 bun run build
+# prérequis : bun run fetch:ffmpeg (sidecars ffmpeg/ffprobe)
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked
 CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --locked -j 1
