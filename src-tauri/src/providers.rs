@@ -317,6 +317,28 @@ pub fn candidate_providers(
     Ok(providers)
 }
 
+fn extract_model_ids(payload: &Value) -> Vec<String> {
+    let mut models = Vec::new();
+    if let Some(data) = payload.get("data").and_then(Value::as_array) {
+        for entry in data {
+            if let Some(id) = entry.get("id").and_then(Value::as_str) {
+                models.push(id.to_string());
+            } else if let Some(id) = entry.as_str() {
+                models.push(id.to_string());
+            }
+        }
+    } else if let Some(data) = payload.as_array() {
+        for entry in data {
+            if let Some(id) = entry.as_str() {
+                models.push(id.to_string());
+            } else if let Some(id) = entry.get("id").and_then(Value::as_str) {
+                models.push(id.to_string());
+            }
+        }
+    }
+    models
+}
+
 pub async fn fetch_provider_models(
     client: &reqwest::Client,
     provider: &ProviderConfig,
@@ -341,21 +363,29 @@ pub async fn fetch_provider_models(
             format!("Réponse /models illisible: {error}"),
         )
     })?;
-    let mut models = Vec::new();
-    if let Some(data) = payload.get("data").and_then(Value::as_array) {
-        for entry in data {
-            if let Some(id) = entry.get("id").and_then(Value::as_str) {
-                models.push(id.to_string());
-            } else if let Some(id) = entry.as_str() {
-                models.push(id.to_string());
-            }
-        }
-    } else if let Some(data) = payload.as_array() {
-        for entry in data {
-            if let Some(id) = entry.as_str() {
-                models.push(id.to_string());
-            } else if let Some(id) = entry.get("id").and_then(Value::as_str) {
-                models.push(id.to_string());
+    let mut models = extract_model_ids(&payload);
+    if provider.kind == "openrouter" {
+        // OpenRouter exposes image and speech models on dedicated catalogs.
+        for suffix in ["images/models", "audio/speech/models"] {
+            let extra_url = join_url(&provider.base_url, suffix);
+            if let Ok(response) = send_json_with_retry(
+                client,
+                &provider.id,
+                reqwest::Method::GET,
+                &extra_url,
+                Some(api_key),
+                None,
+                retry_base_delay_ms,
+            )
+            .await
+            {
+                if let Ok(extra) = response.json::<Value>().await {
+                    for id in extract_model_ids(&extra) {
+                        if !models.iter().any(|existing| existing == &id) {
+                            models.push(id);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1197,6 +1227,74 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(response.provider_id, "freellmapi");
+        assert_eq!(response.json.unwrap()["ok"], true);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a real OpenRouter key in STORY_CREATOR_API_KEY_OPENROUTER"]
+    async fn real_openrouter_smoke_test() {
+        let (_dir, db) = setup();
+        let provider = {
+            let connection = db.lock().unwrap();
+            get_provider(&connection, "openrouter").unwrap()
+        };
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let connection_test = test_provider_connection(&client, &provider).await;
+        assert!(connection_test.ok, "{}", connection_test.message);
+        assert!(connection_test.models_count > 0);
+        assert!(
+            connection_test
+                .validation
+                .text
+                .iter()
+                .all(|entry| entry.available),
+            "{:?}",
+            connection_test.validation.text
+        );
+        assert!(
+            connection_test
+                .validation
+                .image
+                .iter()
+                .all(|entry| entry.available),
+            "{:?}",
+            connection_test.validation.image
+        );
+        assert!(
+            connection_test
+                .validation
+                .tts
+                .iter()
+                .all(|entry| entry.available),
+            "{:?}",
+            connection_test.validation.tts
+        );
+
+        let response = generate_text(
+            Arc::clone(&db),
+            ProviderTextRequest {
+                provider_id: Some("openrouter".into()),
+                prompt: "Réponds uniquement avec un objet JSON contenant ok=true et message=\"bonjour\"."
+                    .into(),
+                json_schema: Some(crate::models::JsonSchemaSpec {
+                    name: "smoke".into(),
+                    description: None,
+                    schema: json!({
+                        "type": "object",
+                        "properties": {
+                            "ok": {"type": "boolean"},
+                            "message": {"type": "string"}
+                        },
+                        "required": ["ok", "message"],
+                        "additionalProperties": false
+                    }),
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.provider_id, "openrouter");
         assert_eq!(response.json.unwrap()["ok"], true);
     }
 

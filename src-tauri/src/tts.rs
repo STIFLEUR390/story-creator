@@ -16,10 +16,27 @@ use crate::storage::{self, StoragePaths};
 
 const ALLOWED_FORMATS: [&str; 6] = ["mp3", "wav", "pcm", "opus", "aac", "flac"];
 
+fn is_shared_openai_voice(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "alloy"
+            | "ash"
+            | "ballad"
+            | "coral"
+            | "echo"
+            | "fable"
+            | "nova"
+            | "onyx"
+            | "sage"
+            | "shimmer"
+            | "verse"
+    )
+}
+
 fn cache_key(
     provider_id: &str,
     model: &str,
-    voice: &str,
+    voice: Option<&str>,
     language: &str,
     instructions: &str,
     speed: Option<f32>,
@@ -31,7 +48,7 @@ fn cache_key(
     hasher.update(b"|");
     hasher.update(model.as_bytes());
     hasher.update(b"|");
-    hasher.update(voice.as_bytes());
+    hasher.update(voice.unwrap_or("").as_bytes());
     hasher.update(b"|");
     hasher.update(language.as_bytes());
     hasher.update(b"|");
@@ -66,7 +83,7 @@ fn find_cached(dir: &std::path::Path, key: &str) -> ApiResult<Option<PathBuf>> {
 fn build_request_body(
     model: &str,
     text: &str,
-    voice: &str,
+    voice: Option<&str>,
     format: &str,
     speed: Option<f32>,
     instructions: Option<&str>,
@@ -74,9 +91,11 @@ fn build_request_body(
     let mut body = json!({
         "model": model,
         "input": text,
-        "voice": voice,
         "response_format": format,
     });
+    if let Some(voice) = voice.map(str::trim).filter(|value| !value.is_empty()) {
+        body["voice"] = json!(voice);
+    }
     if let Some(speed) = speed {
         body["speed"] = json!(speed);
     }
@@ -155,12 +174,13 @@ pub async fn synthesize_speech(
             .clone()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-            .or_else(|| profile.as_ref().and_then(|profile| profile.voice.clone()))
-            .ok_or_else(|| {
-                ApiError::validation(
-                    "La voix est requise (choisissez un profil de voix ou renseignez une voix)",
-                )
-            })?;
+            .or_else(|| {
+                profile
+                    .as_ref()
+                    .and_then(|profile| profile.voice.clone())
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            });
 
         let language = input
             .language
@@ -241,6 +261,7 @@ pub async fn synthesize_speech(
     struct CandidatePlan {
         provider: crate::models::ProviderConfig,
         model: String,
+        voice: Option<String>,
         key: String,
     }
 
@@ -258,10 +279,21 @@ pub async fn synthesize_speech(
         let Some(model) = model else {
             continue;
         };
+        let plan_voice = if provider.kind == "openrouter" {
+            voice
+                .as_ref()
+                .filter(|value| !is_shared_openai_voice(value))
+                .cloned()
+        } else {
+            match &voice {
+                Some(value) => Some(value.clone()),
+                None => continue,
+            }
+        };
         let key = cache_key(
             &provider.id,
             &model,
-            &voice,
+            plan_voice.as_deref(),
             &language,
             &instructions,
             speed,
@@ -271,11 +303,17 @@ pub async fn synthesize_speech(
         plans.push(CandidatePlan {
             provider,
             model,
+            voice: plan_voice,
             key,
         });
     }
 
     if plans.is_empty() {
+        if voice.is_none() {
+            return Err(ApiError::validation(
+                "La voix est requise (choisissez un profil de voix ou renseignez une voix)",
+            ));
+        }
         return Err(ApiError::validation(
             "Aucun modèle TTS n'est configuré sur les providers activés",
         ));
@@ -298,7 +336,7 @@ pub async fn synthesize_speech(
             return Ok(TtsSynthesizeResult {
                 provider_id: plan.provider.id.clone(),
                 model: plan.model.clone(),
-                voice,
+                voice: plan.voice.clone().unwrap_or_else(|| "default".to_string()),
                 format: format.clone(),
                 path: cached_path.to_string_lossy().to_string(),
                 relative_path: paths.cache_relative_path(
@@ -330,7 +368,7 @@ pub async fn synthesize_speech(
         let body = build_request_body(
             &plan.model,
             &text,
-            &voice,
+            plan.voice.as_deref(),
             &format,
             speed,
             Some(&instructions),
@@ -397,7 +435,7 @@ pub async fn synthesize_speech(
         return Ok(TtsSynthesizeResult {
             provider_id: plan.provider.id.clone(),
             model: plan.model.clone(),
-            voice,
+            voice: plan.voice.clone().unwrap_or_else(|| "default".to_string()),
             format: format.clone(),
             path: target.to_string_lossy().to_string(),
             relative_path: paths.cache_relative_path(
@@ -680,6 +718,40 @@ mod tests {
         assert_eq!(result.provider_id, "freellmapi");
         assert_eq!(result.model, "auto");
         assert_eq!(result.format, "wav");
+        assert!(result.bytes > 1000);
+        assert!(result.duration_ms > 0);
+        assert!(std::path::Path::new(&result.path).is_file());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a real OpenRouter key in STORY_CREATOR_API_KEY_OPENROUTER and ffprobe"]
+    async fn real_openrouter_tts_smoke_test() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let result = synthesize_speech(
+            db,
+            &paths,
+            &client,
+            TtsSynthesizeInput {
+                voice_profile_id: Some("voice-preset-fr-elevenlabs".into()),
+                voice: None,
+                language: None,
+                instructions: None,
+                text: "Bonjour, ceci est un test de synthèse vocale française.".into(),
+                response_format: None,
+                speed: None,
+                ..Default::default()
+            },
+            200,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.provider_id, "openrouter");
+        assert_eq!(result.model, "fish-audio/s3-pro:free");
+        assert_eq!(result.format, "mp3");
         assert!(result.bytes > 1000);
         assert!(result.duration_ms > 0);
         assert!(std::path::Path::new(&result.path).is_file());

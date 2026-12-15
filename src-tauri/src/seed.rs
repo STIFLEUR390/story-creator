@@ -27,6 +27,35 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
             "UPDATE voice_profiles SET model = 'auto', updated_at = ?1 WHERE provider_id = 'freellmapi' AND model IN ('elevenlabs/eleven-multilingual-v2', 'google/gemini-2.5-flash-preview-tts', 'azure/mai-voice-1')",
             params![Utc::now().to_rfc3339()],
         )?;
+        if let Some(models_json) = connection
+            .query_row(
+                "SELECT models_json FROM provider_configs WHERE id = 'openrouter'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            if let Ok(mut models) = serde_json::from_str::<serde_json::Value>(&models_json) {
+                if let Some(tts) = models.get_mut("tts").and_then(|value| value.as_array_mut()) {
+                    let mut changed = false;
+                    for entry in tts.iter_mut() {
+                        if entry.as_str() == Some("openai/gpt-audio-mini") {
+                            *entry = serde_json::Value::String("fish-audio/s3-pro:free".into());
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        connection.execute(
+                            "UPDATE provider_configs SET models_json = ?1, updated_at = ?2 WHERE id = 'openrouter'",
+                            params![
+                                serde_json::to_string(&models)?,
+                                Utc::now().to_rfc3339()
+                            ],
+                        )?;
+                    }
+                }
+            }
+        }
         seed_platform_and_animation_defaults(connection, &Utc::now().to_rfc3339())?;
         return Ok(());
     }
@@ -52,7 +81,7 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
             "OpenRouter (secours)",
             "https://openrouter.ai/api/v1",
             "openrouter",
-            r#"{"text":["openrouter/auto"],"image":["google/gemini-2.5-flash-image"],"tts":["openai/gpt-audio-mini"]}"#,
+            r#"{"text":["openrouter/auto"],"image":["google/gemini-2.5-flash-image"],"tts":["fish-audio/s3-pro:free"]}"#,
             r#"{"text":true,"image":true,"tts":true,"vision":true}"#,
             timestamp
         ],

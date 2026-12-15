@@ -123,7 +123,7 @@ export function SettingsSamples() {
         model: "auto",
         language: "fr",
         text: ttsText,
-        responseFormat: "wav",
+        responseFormat: "mp3",
       })
       setTtsResult(result)
       const preview = await previewCacheFile(result.path)

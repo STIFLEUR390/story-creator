@@ -967,6 +967,44 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires a real OpenRouter key in STORY_CREATOR_API_KEY_OPENROUTER"]
+    async fn real_openrouter_image_smoke_test() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let result = generate_images_batch(
+            Arc::clone(&db),
+            &paths,
+            &client,
+            ImageBatchInput {
+                provider_id: Some("openrouter".into()),
+                model: Some("google/gemini-2.5-flash-image".into()),
+                prompts: vec![
+                    "Un baobab au coucher du soleil, peinture africaine cinématographique, composition verticale".into(),
+                ],
+                aspect_ratio: Some("9:16".into()),
+                resolution: Some("1K".into()),
+                response_format: Some("b64_json".into()),
+                ..Default::default()
+            },
+            200,
+        )
+        .await
+        .unwrap();
+        assert!(result.items[0].ok, "{:?}", result.items[0].error);
+        let image = result.items[0].result.as_ref().unwrap();
+        assert_eq!(image.provider_id, "openrouter");
+        assert!(image.bytes > 1000);
+        assert!(std::path::Path::new(&image.path).is_file());
+        assert!(matches!(
+            image.mime_type.as_str(),
+            "image/jpeg" | "image/png"
+        ));
+    }
+
+    #[tokio::test]
     #[ignore = "requires a real FreeLLMAPI key in STORY_CREATOR_API_KEY_FREELLMAPI and ffmpeg"]
     async fn real_freellmapi_image_smoke_test() {
         let dir = tempdir().unwrap();
