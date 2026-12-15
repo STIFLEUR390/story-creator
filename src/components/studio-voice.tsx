@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { MicIcon, RefreshCwIcon } from "lucide-react"
+import { MicIcon, PlayIcon, RefreshCwIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,12 +14,35 @@ import {
 } from "@/components/ui/card"
 import { useVoiceProduction } from "@/hooks/use-voice-production"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
+import { getMediaPreview } from "@/lib/ipc/library"
 import { formatDuration } from "@/lib/format"
 
 export function StudioVoice({ episodeId }: { episodeId: string }) {
   const { timings, result, generating, loading, error, refresh, generate } =
     useVoiceProduction(episodeId)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{
+    lineId: string
+    url: string
+  } | null>(null)
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null)
+
+  async function playLine(lineId: string, assetId: string) {
+    if (preview?.lineId === lineId) {
+      setPreview(null)
+      return
+    }
+    setPreviewLoadingId(lineId)
+    setActionError(null)
+    try {
+      const result = await getMediaPreview(assetId)
+      setPreview({ lineId, url: result.dataUrl })
+    } catch (cause) {
+      setActionError(getIpcErrorMessage(cause))
+    } finally {
+      setPreviewLoadingId(null)
+    }
+  }
 
   async function handleGenerate() {
     setActionError(null)
@@ -123,6 +146,27 @@ export function StudioVoice({ episodeId }: { episodeId: string }) {
                   <Badge variant={line.audioPath ? "secondary" : "outline"}>
                     {line.audioPath ? "wav" : "manquant"}
                   </Badge>
+                  {line.audioAssetId ? (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={previewLoadingId === line.lineId}
+                      onClick={() =>
+                        void playLine(line.lineId, line.audioAssetId as string)
+                      }
+                    >
+                      <PlayIcon />
+                      {preview?.lineId === line.lineId ? "Masquer" : "Écouter"}
+                    </Button>
+                  ) : null}
+                  {preview?.lineId === line.lineId ? (
+                    <audio
+                      controls
+                      autoPlay
+                      src={preview.url}
+                      className="mt-1 w-full"
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>

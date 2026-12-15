@@ -19,6 +19,47 @@ pub struct Project {
     pub animation_preset_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub is_archived: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectOverview {
+    pub project: Project,
+    pub platform_names: Vec<String>,
+    pub status: String,
+    pub status_code: String,
+    pub cover_asset_id: Option<String>,
+    pub episodes_count: i64,
+    pub scenes_count: i64,
+    pub lines_count: i64,
+    pub shots_count: i64,
+    pub images_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemDiagnostic {
+    pub app_data_dir: String,
+    pub available_bytes: u64,
+    pub total_bytes: u64,
+    pub app_data_writable: bool,
+    pub cache_writable: bool,
+    pub temp_writable: bool,
+    pub platform: String,
+    pub arch: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderPreview {
+    pub episode_id: String,
+    pub platform_id: String,
+    pub mime_type: String,
+    pub data_url: String,
+    pub bytes: usize,
+    pub duration_ms: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -40,6 +81,9 @@ pub struct UpdateProjectInput {
     pub tone: Option<String>,
     pub era: Option<String>,
     pub palette: Option<String>,
+    pub style_preset_id: Option<String>,
+    pub platform_preset_id: Option<String>,
+    pub voice_profile_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -620,6 +664,7 @@ pub struct LineTiming {
     pub start_ms: i64,
     pub end_ms: i64,
     pub duration_ms: i64,
+    pub audio_asset_id: Option<String>,
     pub audio_path: Option<String>,
 }
 

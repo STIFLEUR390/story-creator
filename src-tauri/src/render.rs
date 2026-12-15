@@ -1,13 +1,16 @@
 use std::path::Path;
 use std::process::Command;
 
+use base64::Engine;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::binaries::{self, BinaryKind};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::JobContext;
-use crate::models::{PlatformPreset, RenderBatchResult, RenderError, RenderInput, RenderOutput};
+use crate::models::{
+    PlatformPreset, RenderBatchResult, RenderError, RenderInput, RenderOutput, RenderPreview,
+};
 use crate::platform;
 use crate::qa;
 use crate::soundtrack;
@@ -529,6 +532,108 @@ pub fn run_render_job(context: &JobContext, paths: &StoragePaths) -> Result<Valu
     serde_json::to_value(result).map_err(|error| error.to_string())
 }
 
+pub fn render_preview(
+    connection: &Connection,
+    paths: &StoragePaths,
+    episode_id: &str,
+    platform_preset_id: &str,
+) -> ApiResult<RenderPreview> {
+    let (project_id, episode_number): (String, i64) = connection
+        .query_row(
+            "SELECT project_id, number FROM episodes WHERE id = ?1",
+            params![episode_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| ApiError::not_found(format!("Episode '{episode_id}' not found")))?;
+    let platform = platform::get_platform(connection, platform_preset_id)?;
+    let source_relative = format!("out/{episode_number:02}-{}.mp4", platform.slug);
+    let source_path =
+        crate::security::resolve_inside_project(paths, &project_id, &source_relative, &["out"])?;
+    if !source_path.is_file() {
+        return Err(ApiError::not_found(format!(
+            "Rendu introuvable: {source_relative}"
+        )));
+    }
+    let project_dir = paths.project_dir(&project_id);
+    let preview_dir = project_dir.join("cache/preview");
+    std::fs::create_dir_all(&preview_dir)?;
+    let preview_path = preview_dir.join(format!("{episode_number:02}-{}.mp4", platform.slug));
+    let needs_encode = match (
+        std::fs::metadata(&source_path).and_then(|meta| meta.modified()),
+        std::fs::metadata(&preview_path).and_then(|meta| meta.modified()),
+    ) {
+        (Ok(source), Ok(preview)) => source > preview,
+        (Ok(_), Err(_)) => true,
+        _ => false,
+    };
+    if needs_encode {
+        let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)?;
+        let encoder = select_encoder(connection)?;
+        let mut args = vec![
+            "-y".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-i".to_string(),
+            source_path.to_string_lossy().to_string(),
+            "-t".to_string(),
+            "15".to_string(),
+            "-vf".to_string(),
+            "scale=360:-2".to_string(),
+            "-c:v".to_string(),
+            encoder.clone(),
+            "-pix_fmt".to_string(),
+            "yuv420p".to_string(),
+        ];
+        if encoder == "libx264" {
+            args.push("-preset".to_string());
+            args.push("ultrafast".to_string());
+            args.push("-crf".to_string());
+            args.push("30".to_string());
+        } else {
+            args.push("-b:v".to_string());
+            args.push("800k".to_string());
+        }
+        args.extend([
+            "-c:a".to_string(),
+            "aac".to_string(),
+            "-b:a".to_string(),
+            "96k".to_string(),
+            "-movflags".to_string(),
+            "+faststart".to_string(),
+            preview_path.to_string_lossy().to_string(),
+        ]);
+        let output = Command::new(ffmpeg)
+            .args(&args)
+            .output()
+            .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Aperçu ffmpeg: {error}")))?;
+        if !output.status.success() {
+            return Err(ApiError::new(
+                "FFMPEG_ERROR",
+                format!(
+                    "Aperçu ffmpeg échoué: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                        .chars()
+                        .take(500)
+                        .collect::<String>()
+                ),
+            ));
+        }
+    }
+    let bytes = crate::security::read_file_limited(&preview_path, 15 * 1024 * 1024)?;
+    let duration_ms =
+        binaries::probe_audio_duration_ms(connection, &preview_path, "mp4").unwrap_or(15_000);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(RenderPreview {
+        episode_id: episode_id.to_string(),
+        platform_id: platform.id,
+        mime_type: "video/mp4".to_string(),
+        data_url: format!("data:video/mp4;base64,{encoded}"),
+        bytes: bytes.len(),
+        duration_ms,
+    })
+}
+
 pub fn render_start(
     connection: &Connection,
     jobs: &std::sync::Arc<crate::jobs::JobManager>,
@@ -741,5 +846,9 @@ mod tests {
             .filter(|entry| entry.path().extension().and_then(|e| e.to_str()) == Some("ass"))
             .count();
         assert_eq!(subtitle_count, 4);
+        let preview = render_preview(&connection, &paths, "ep-1", "platform-tiktok").unwrap();
+        assert!(preview.data_url.starts_with("data:video/mp4;base64,"));
+        assert!(preview.bytes > 0);
+        assert!(preview.duration_ms > 0);
     }
 }

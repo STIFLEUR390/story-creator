@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { listen } from "@tauri-apps/api/event"
 
 import { getIpcErrorMessage } from "@/lib/ipc/client"
-import { cancelJob, listJobs, retryJob } from "@/lib/ipc/jobs"
+import { cancelJob, getJobLogs, listJobs, retryJob } from "@/lib/ipc/jobs"
 import {
   JOB_LOG_EVENT,
   JOB_UPDATED_EVENT,
@@ -111,5 +111,11 @@ export function useJobs(projectId?: string) {
     setJobs((current) => upsertJob(current, updated))
   }, [])
 
-  return { jobs, logs, loading, error, refresh, cancel, retry }
+  const loadLogs = useCallback(async (id: string) => {
+    const entries = await getJobLogs(id)
+    setLogs((current) => ({ ...current, [id]: entries }))
+    return entries
+  }, [])
+
+  return { jobs, logs, loading, error, refresh, cancel, retry, loadLogs }
 }

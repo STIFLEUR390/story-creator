@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   ImagePlusIcon,
   ImagesIcon,
@@ -23,7 +23,9 @@ import { Label } from "@/components/ui/label"
 import type { StoryboardApi } from "@/hooks/use-storyboard"
 import { getIpcErrorMessage } from "@/lib/ipc/client"
 import { formatDuration, formatMs } from "@/lib/format"
-import type { MediaAsset, StoryboardShot } from "@/lib/ipc/types"
+import { getMediaPreview } from "@/lib/ipc/library"
+import type { LineTiming, MediaAsset, StoryboardShot } from "@/lib/ipc/types"
+import { getEpisodeTimings } from "@/lib/ipc/voice"
 
 const textareaClassName =
   "min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -35,14 +37,50 @@ const REVIEW_FLAGS: { id: string; label: string }[] = [
   { id: "low_quality", label: "Basse qualité" },
 ]
 
+function ShotThumbnail({ shot }: { shot: StoryboardShot }) {
+  const [preview, setPreview] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!shot.imageAssetId) return
+    let active = true
+    getMediaPreview(shot.imageAssetId)
+      .then((result) => {
+        if (active) setPreview(result.dataUrl)
+      })
+      .catch(() => {
+        if (active) setPreview(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [shot.imageAssetId])
+
+  if (!preview) {
+    return (
+      <div className="flex aspect-[9/16] w-24 items-center justify-center rounded-md border bg-muted/40 text-xs text-muted-foreground">
+        {shot.imageAssetId ? "…" : "Sans image"}
+      </div>
+    )
+  }
+  return (
+    <img
+      src={preview}
+      alt={`Image du plan ${shot.position}`}
+      className="aspect-[9/16] w-24 rounded-md border object-cover"
+    />
+  )
+}
+
 function ShotEditor({
   shot,
   api,
   imageAssets,
+  lines,
 }: {
   shot: StoryboardShot
   api: StoryboardApi
   imageAssets: MediaAsset[]
+  lines: LineTiming[]
 }) {
   const [description, setDescription] = useState(shot.description)
   const [prompt, setPrompt] = useState(shot.prompt)
@@ -160,6 +198,32 @@ function ShotEditor({
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-start gap-3">
+          <ShotThumbnail shot={shot} />
+          <div className="min-w-64 flex-1 space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Narration / sous-titres sur ce plan
+            </p>
+            {lines.length ? (
+              lines.map((line) => (
+                <div
+                  key={`${line.lineId}-${line.startMs}`}
+                  className="rounded-md bg-muted/40 px-2 py-1 text-xs"
+                >
+                  <span className="font-mono text-muted-foreground">
+                    {formatDuration(line.startMs)} →{" "}
+                    {formatDuration(line.endMs)}
+                  </span>{" "}
+                  {line.text}
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Aucune ligne de narration ne chevauche ce plan.
+              </p>
+            )}
+          </div>
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor={`shot-desc-${shot.id}`}>
             Description concrète du plan
@@ -337,7 +401,28 @@ export function StudioStoryboard({
   const [sheetBusy, setSheetBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [timings, setTimings] = useState<LineTiming[]>([])
   const storyboard = api.storyboard
+  const episodeId = storyboard?.episodeId
+  const shotsFingerprint =
+    storyboard?.shots
+      .map((shot) => `${shot.id}:${shot.updatedAt}:${shot.imageAssetId ?? ""}`)
+      .join("|") ?? ""
+
+  useEffect(() => {
+    if (!episodeId) return
+    let active = true
+    getEpisodeTimings(episodeId)
+      .then((result) => {
+        if (active) setTimings(result.lines)
+      })
+      .catch(() => {
+        if (active) setTimings([])
+      })
+    return () => {
+      active = false
+    }
+  }, [episodeId, shotsFingerprint])
 
   async function handleGenerate() {
     setGenerating(true)
@@ -535,6 +620,9 @@ export function StudioStoryboard({
             shot={shot}
             api={api}
             imageAssets={imageAssets}
+            lines={timings.filter(
+              (line) => line.endMs > shot.startMs && line.startMs < shot.endMs
+            )}
           />
         ))}
       </div>

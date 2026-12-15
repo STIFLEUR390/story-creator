@@ -2,18 +2,20 @@
 import "@/styles/global.css"
 import { ExternalLinkGuard } from "@/components/external-link-guard"
 import { JobNotifications } from "@/components/job-notifications"
+import { PreferencesSync } from "@/components/preferences-sync"
 import { DebugPanel } from "@/components/debug-panel"
 ---
 
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Astro App</title>
+    <title>Story Creator</title>
   </head>
   <body>
     <main data-ui-scroll-container>
+      <PreferencesSync client:load />
       <ExternalLinkGuard client:load />
       <JobNotifications client:load />
       {import.meta.env.DEV ? <DebugPanel client:load /> : null}

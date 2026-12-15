@@ -234,7 +234,10 @@ export function StoryStudio() {
   const { projects, loading, error, refresh, createProject, updateProject } =
     useProjects()
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    null
+    () =>
+      typeof window === "undefined"
+        ? null
+        : new URLSearchParams(window.location.search).get("project")
   )
   const [newName, setNewName] = useState("")
   const [newSourceText, setNewSourceText] = useState("")
@@ -276,7 +279,13 @@ export function StoryStudio() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" render={<a href="/" />}>
             <ArrowLeftIcon />
-            Dashboard
+            Mes projets
+          </Button>
+          <Button variant="outline" size="sm" render={<a href="/storyboard" />}>
+            Storyboard
+          </Button>
+          <Button variant="outline" size="sm" render={<a href="/wizard" />}>
+            Assistant
           </Button>
           <Button variant="outline" size="sm" render={<a href="/settings" />}>
             Réglages

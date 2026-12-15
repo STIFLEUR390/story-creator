@@ -18,6 +18,31 @@ export type Project = {
   palette: string | null
   createdAt: string
   updatedAt: string
+  isArchived: boolean
+}
+
+export type ProjectOverview = {
+  project: Project
+  platformNames: string[]
+  status: string
+  statusCode: string
+  coverAssetId: string | null
+  episodesCount: number
+  scenesCount: number
+  linesCount: number
+  shotsCount: number
+  imagesCount: number
+}
+
+export type SystemDiagnostic = {
+  appDataDir: string
+  availableBytes: number
+  totalBytes: number
+  appDataWritable: boolean
+  cacheWritable: boolean
+  tempWritable: boolean
+  platform: string
+  arch: string
 }
 
 export type CreateProjectInput = {
@@ -35,6 +60,9 @@ export type UpdateProjectInput = {
   tone?: string | null
   era?: string | null
   palette?: string | null
+  stylePresetId?: string | null
+  platformPresetId?: string | null
+  voiceProfileId?: string | null
 }
 
 export type CleanupReport = {
@@ -586,6 +614,7 @@ export type LineTiming = {
   startMs: number
   endMs: number
   durationMs: number
+  audioAssetId: string | null
   audioPath: string | null
 }
 
@@ -905,6 +934,15 @@ export type RenderInput = {
   episodeId: string
   platformPresetIds?: string[] | null
   includeSubtitles?: boolean | null
+}
+
+export type RenderPreview = {
+  episodeId: string
+  platformId: string
+  mimeType: string
+  dataUrl: string
+  bytes: number
+  durationMs: number
 }
 
 export type NotificationPermission = "granted" | "denied" | "prompt"

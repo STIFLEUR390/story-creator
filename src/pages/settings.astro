@@ -1,9 +1,12 @@
 ---
 import Layout from "@/layouts/main.astro"
 import { SettingsDiagnostics } from "@/components/settings-diagnostics"
+import { SettingsGeneral } from "@/components/settings-general"
 import { SettingsNotifications } from "@/components/settings-notifications"
 import { SettingsProviders } from "@/components/settings-providers"
+import { SettingsSamples } from "@/components/settings-samples"
 import { SettingsStyles } from "@/components/settings-styles"
+import { SettingsSystem } from "@/components/settings-system"
 import { SettingsUpdates } from "@/components/settings-updates"
 import { SettingsVoices } from "@/components/settings-voices"
 ---
@@ -14,22 +17,33 @@ import { SettingsVoices } from "@/components/settings-voices"
       <div>
         <h1 class="font-heading text-2xl font-semibold">Réglages</h1>
         <p class="mt-1 text-sm text-muted-foreground">
-          Fournisseurs IA, clés API sécurisées, styles, voix, notifications,
-          mises à jour manuelles et diagnostic des binaires locaux.
+          Fournisseurs IA, clés API sécurisées, styles, voix, plateformes,
+          langue/thème, diagnostics, notifications et mises à jour manuelles.
         </p>
       </div>
-      <a
-        href="/studio"
-        class="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
-      >
-        Ouvrir le Studio
-      </a>
+      <div class="flex flex-wrap gap-2">
+        <a
+          href="/"
+          class="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
+        >
+          Mes projets
+        </a>
+        <a
+          href="/studio"
+          class="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
+        >
+          Ouvrir le Studio
+        </a>
+      </div>
     </div>
     <SettingsProviders client:load />
     <SettingsStyles client:load />
     <SettingsVoices client:load />
+    <SettingsGeneral client:load />
+    <SettingsDiagnostics client:load />
+    <SettingsSamples client:load />
+    <SettingsSystem client:load />
     <SettingsNotifications client:load />
     <SettingsUpdates client:load />
-    <SettingsDiagnostics client:load />
   </div>
 </Layout>

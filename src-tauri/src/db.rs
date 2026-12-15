@@ -10,6 +10,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("../migrations/0003_phase3.sql")),
     (4, include_str!("../migrations/0004_phase4.sql")),
     (5, include_str!("../migrations/0005_phase5.sql")),
+    (6, include_str!("../migrations/0006_phase6.sql")),
 ];
 
 pub fn open_database(path: &Path) -> ApiResult<Connection> {
@@ -67,7 +68,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("test.db");
         let mut connection = open_database(&db_path).unwrap();
-        assert_eq!(schema_version(&connection).unwrap(), 5);
+        assert_eq!(schema_version(&connection).unwrap(), 6);
 
         let table_count: i64 = connection
             .query_row(
@@ -86,7 +87,7 @@ mod tests {
         assert!(providers >= 2);
 
         apply_migrations(&mut connection).unwrap();
-        assert_eq!(schema_version(&connection).unwrap(), 5);
+        assert_eq!(schema_version(&connection).unwrap(), 6);
     }
 
     #[test]

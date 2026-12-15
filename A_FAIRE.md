@@ -69,5 +69,6 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 
 ## 8. Fonctionnalités de roadmap encore à couvrir
 
-- [ ] UI studio avancée et packaging final (voir [docs/ROADMAP.md](docs/ROADMAP.md), phase « Qualité, packaging, docs »).
-- [ ] Vérifier les tâches Kaneo restantes et les passer à jour une fois le packaging/release validé.
+- [x] Phase 6 — UI de production (dashboard projets, assistant, storyboard/rendu, réglages complets).
+- [ ] Qualité/CI, packaging multi-plateformes et documentation utilisateur finales (voir [docs/ROADMAP.md](docs/ROADMAP.md), phase 7).
+- [ ] Vérifier les tâches Kaneo restantes (phase 7) et les passer à jour une fois le packaging/release validé.

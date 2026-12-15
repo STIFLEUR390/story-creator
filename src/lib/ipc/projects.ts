@@ -3,11 +3,20 @@ import type {
   CleanupReport,
   CreateProjectInput,
   Project,
+  ProjectOverview,
   UpdateProjectInput,
 } from "./types"
 
 export function listProjects() {
   return invokeCommand<Project[]>("projects_list")
+}
+
+export function listProjectsOverview() {
+  return invokeCommand<ProjectOverview[]>("projects_overview")
+}
+
+export function setProjectArchived(id: string, archived: boolean) {
+  return invokeCommand<Project>("project_set_archived", { id, archived })
 }
 
 export function getProject(id: string) {

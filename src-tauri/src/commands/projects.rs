@@ -1,7 +1,9 @@
 use tauri::State;
 
 use crate::error::{ApiError, ApiResult};
-use crate::models::{CleanupReport, CreateProjectInput, Project, UpdateProjectInput};
+use crate::models::{
+    CleanupReport, CreateProjectInput, Project, ProjectOverview, UpdateProjectInput,
+};
 use crate::state::AppState;
 use crate::storage;
 
@@ -16,6 +18,22 @@ fn lock_db(state: &AppState) -> ApiResult<std::sync::MutexGuard<'_, rusqlite::Co
 pub fn projects_list(state: State<'_, AppState>) -> ApiResult<Vec<Project>> {
     let connection = lock_db(&state)?;
     storage::list_projects(&connection)
+}
+
+#[tauri::command]
+pub fn projects_overview(state: State<'_, AppState>) -> ApiResult<Vec<ProjectOverview>> {
+    let connection = lock_db(&state)?;
+    storage::list_projects_overview(&connection)
+}
+
+#[tauri::command]
+pub fn project_set_archived(
+    id: String,
+    archived: bool,
+    state: State<'_, AppState>,
+) -> ApiResult<Project> {
+    let connection = lock_db(&state)?;
+    storage::set_project_archived(&connection, &state.paths, &id, archived)
 }
 
 #[tauri::command]

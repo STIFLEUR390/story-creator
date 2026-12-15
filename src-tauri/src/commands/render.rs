@@ -1,7 +1,7 @@
 use tauri::State;
 
 use crate::error::{ApiError, ApiResult};
-use crate::models::{Job, RenderInput, RenderQaReport};
+use crate::models::{Job, RenderInput, RenderPreview, RenderQaReport};
 use crate::render;
 use crate::state::AppState;
 use crate::{platform, qa, storage, subtitles};
@@ -17,6 +17,16 @@ fn lock_db(state: &AppState) -> ApiResult<std::sync::MutexGuard<'_, rusqlite::Co
 pub fn render_start(input: RenderInput, state: State<'_, AppState>) -> ApiResult<Job> {
     let connection = lock_db(&state)?;
     render::render_start(&connection, &state.jobs, input)
+}
+
+#[tauri::command]
+pub fn render_preview(
+    episode_id: String,
+    platform_preset_id: String,
+    state: State<'_, AppState>,
+) -> ApiResult<RenderPreview> {
+    let connection = lock_db(&state)?;
+    render::render_preview(&connection, &state.paths, &episode_id, &platform_preset_id)
 }
 
 #[tauri::command]

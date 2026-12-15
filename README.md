@@ -13,7 +13,8 @@ Le projet est **local-first** : les projets, médias et l'état de l'application
 - **Phase 4 — Production média** : terminée (voix off ligne par ligne `<ep>-<NN>.wav` avec cache/reprise/timings, bibliothèque de médias locaux avec favoris/aperçu/suppression sûre/remplacement d'image, génération d'images par lots de 3 `<ep>-<NN>.png` avec reprise et timeouts, bande son nappe synthétique/musique/ducking/loudnorm -16 LUFS + aperçu, planches contact et revue visuelle avec marqueurs et regénération).
 - **Phase 5 — Montage & plateformes** : terminée (sous-titres ASS PlayRes réel + safe zones + découpage 42 caractères/2 lignes, presets plateformes TikTok/Shorts/Reels/Facebook 1080×1920 H.264/AAC 8 Mb/s faststart, animations/transitions/overlays avec 4 templates prévisualisables, moteur ffmpeg Ken Burns/xfade/mix audio, 4 exports par épisode et QA automatique ffprobe + frames clés + revue).
 - **Plugins desktop** : instance unique (focus de la fenêtre existante), notifications système natives (fins de traitement en arrière-plan + test dans Réglages), mises à jour **manuelles uniquement** via `tauri-plugin-updater` signées et publiées par le workflow release.
-- **Phases suivantes** : UI studio avancée, packaging (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
+- **Phase 6 — UI de production** : terminée (dashboard multi-projets avec jaquettes/statuts/recherche/archivage/import texte ou zip, assistant de création en 5 étapes avec estimations et confirmations, écran Storyboard & rendu avec éditeur visuel, aperçus audio/vidéo, file de jobs et logs, Réglages complets avec langue/thème, presets plateformes, diagnostics système et échantillons chat/image/TTS).
+- **Phases suivantes** : qualité/CI, packaging multi-plateformes et docs finales (voir [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 Documentation :
 

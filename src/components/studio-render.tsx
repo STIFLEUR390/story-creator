@@ -8,6 +8,8 @@ import {
   XCircleIcon,
 } from "lucide-react"
 
+import { JobQueue } from "@/components/job-queue"
+import { RenderPreviewButton } from "@/components/render-preview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -180,60 +182,11 @@ export function StudioRender({
           </p>
         ) : null}
 
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Jobs de rendu</p>
-          {api.jobs.length ? (
-            <div className="space-y-1">
-              {api.jobs.map((job) => (
-                <div
-                  key={`${job.id}-${job.status}-${job.progress}`}
-                  className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs"
-                >
-                  <Badge
-                    variant={
-                      job.status === "done"
-                        ? "secondary"
-                        : job.status === "error"
-                          ? "destructive"
-                          : "outline"
-                    }
-                  >
-                    {job.status}
-                  </Badge>
-                  <span className="font-mono">{job.progress.toFixed(0)}%</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                    {job.id}
-                  </span>
-                  {job.error ? (
-                    <span className="text-destructive">{job.error}</span>
-                  ) : null}
-                  {job.status === "running" || job.status === "queued" ? (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => void api.cancel(job.id)}
-                    >
-                      Annuler
-                    </Button>
-                  ) : null}
-                  {job.status === "error" || job.status === "cancelled" ? (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => void api.retry(job.id)}
-                    >
-                      Réessayer
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Aucun rendu pour cet épisode.
-            </p>
-          )}
-        </div>
+        <JobQueue
+          projectId={projectId}
+          episodeId={episodeId}
+          title="Jobs de rendu et file de tâches"
+        />
 
         {latest ? (
           <div className="space-y-3">
@@ -274,6 +227,10 @@ export function StudioRender({
                       Revalider
                     </Button>
                   </div>
+                  <RenderPreviewButton
+                    episodeId={episodeId}
+                    platformId={output.platformId}
+                  />
                   <div className="grid gap-1 text-xs text-muted-foreground md:grid-cols-2">
                     <span>
                       Vidéo {qa.probe.videoCodec ?? "—"} · audio{" "}

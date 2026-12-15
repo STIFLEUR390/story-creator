@@ -11,7 +11,9 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{ApiError, ApiResult};
-use crate::models::{CleanupReport, CreateProjectInput, Project, UpdateProjectInput};
+use crate::models::{
+    CleanupReport, CreateProjectInput, Project, ProjectOverview, UpdateProjectInput,
+};
 
 const MANIFEST_FORMAT: &str = "story-creator-project";
 const MANIFEST_VERSION: u32 = 1;
@@ -691,12 +693,13 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         animation_preset_id: row.get(12)?,
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
+        is_archived: row.get::<_, i64>(15)? != 0,
     })
 }
 
-const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at";
+const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at, is_archived";
 
-const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)";
+const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at, is_archived) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)";
 
 fn validate_project_name(name: &str) -> ApiResult<String> {
     let trimmed = name.trim();
@@ -726,7 +729,9 @@ fn validate_project_id(id: &str) -> ApiResult<()> {
 }
 
 pub fn list_projects(connection: &Connection) -> ApiResult<Vec<Project>> {
-    let sql = format!("SELECT {PROJECT_COLUMNS} FROM projects ORDER BY updated_at DESC, name ASC");
+    let sql = format!(
+        "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY is_archived ASC, updated_at DESC, name ASC"
+    );
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map([], project_from_row)?;
     let mut projects = Vec::new();
@@ -743,6 +748,132 @@ pub fn get_project(connection: &Connection, id: &str) -> ApiResult<Project> {
         .query_row(&sql, params![id], project_from_row)
         .optional()?
         .ok_or_else(|| ApiError::not_found(format!("Project '{id}' not found")))
+}
+
+pub fn list_projects_overview(connection: &Connection) -> ApiResult<Vec<ProjectOverview>> {
+    let projects = list_projects(connection)?;
+    let mut overviews = Vec::with_capacity(projects.len());
+    for project in projects {
+        let episodes_count: i64 = connection.query_row(
+            "SELECT count(*) FROM episodes WHERE project_id = ?1",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let scenes_count: i64 = connection.query_row(
+            "SELECT count(*) FROM scenes s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let lines_count: i64 = connection.query_row(
+            "SELECT count(*) FROM lines l JOIN episodes e ON l.episode_id = e.id WHERE e.project_id = ?1",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let shots_count: i64 = connection.query_row(
+            "SELECT count(*) FROM storyboard_shots s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let images_count: i64 = connection.query_row(
+            "SELECT count(*) FROM storyboard_shots s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1 AND s.image_asset_id IS NOT NULL",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let render_done: i64 = connection.query_row(
+            "SELECT count(*) FROM jobs WHERE project_id = ?1 AND kind = 'render' AND status = 'done'",
+            params![project.id],
+            |row| row.get(0),
+        )?;
+        let cover_asset_id: Option<String> = connection
+            .query_row(
+                "SELECT s.image_asset_id FROM storyboard_shots s JOIN episodes e ON s.episode_id = e.id WHERE e.project_id = ?1 AND s.image_asset_id IS NOT NULL ORDER BY e.number ASC, s.position ASC LIMIT 1",
+                params![project.id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten()
+            .or_else(|| {
+                connection
+                    .query_row(
+                        "SELECT id FROM assets WHERE project_id = ?1 AND kind = 'image' ORDER BY is_favorite DESC, created_at DESC LIMIT 1",
+                        params![project.id],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten()
+            });
+        let platform_names: Vec<String> =
+            if let Some(platform_id) = project.platform_preset_id.as_deref() {
+                connection
+                    .query_row(
+                        "SELECT name FROM platform_presets WHERE id = ?1",
+                        params![platform_id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .into_iter()
+                    .collect()
+            } else {
+                let mut statement = connection.prepare(
+                    "SELECT name FROM platform_presets WHERE is_builtin = 1 ORDER BY name ASC",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                let mut names = Vec::new();
+                for row in rows {
+                    names.push(row?);
+                }
+                names
+            };
+        let has_source = project
+            .source_text
+            .as_deref()
+            .map(|text| !text.trim().is_empty())
+            .unwrap_or(false);
+        let (status_code, status) = if render_done > 0 {
+            ("rendered", "Rendu disponible")
+        } else if shots_count > 0 && images_count >= shots_count {
+            ("ready", "Prêt à rendre")
+        } else if shots_count > 0 {
+            ("images_missing", "Images manquantes")
+        } else if episodes_count > 0 {
+            ("storyboard_pending", "Storyboard à générer")
+        } else if has_source {
+            ("script_pending", "À découper")
+        } else {
+            ("draft", "Brouillon")
+        };
+        overviews.push(ProjectOverview {
+            project,
+            platform_names,
+            status: status.to_string(),
+            status_code: status_code.to_string(),
+            cover_asset_id,
+            episodes_count,
+            scenes_count,
+            lines_count,
+            shots_count,
+            images_count,
+        });
+    }
+    Ok(overviews)
+}
+
+pub fn set_project_archived(
+    connection: &Connection,
+    paths: &StoragePaths,
+    id: &str,
+    archived: bool,
+) -> ApiResult<Project> {
+    let mut project = get_project(connection, id)?;
+    project.is_archived = archived;
+    project.updated_at = now();
+    connection.execute(
+        "UPDATE projects SET is_archived = ?1, updated_at = ?2 WHERE id = ?3",
+        params![i64::from(archived), project.updated_at, project.id],
+    )?;
+    write_manifest(connection, paths, &project)?;
+    Ok(project)
 }
 
 fn write_manifest(
@@ -798,6 +929,7 @@ pub fn create_project(
         animation_preset_id: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
+        is_archived: false,
     };
 
     connection.execute(
@@ -817,13 +949,39 @@ pub fn create_project(
             project.palette,
             project.animation_preset_id,
             project.created_at,
-            project.updated_at
+            project.updated_at,
+            i64::from(project.is_archived)
         ],
     )?;
 
     ensure_project_tree(paths, &project.id)?;
     write_manifest(connection, paths, &project)?;
     Ok(project)
+}
+
+fn validate_project_reference(
+    connection: &Connection,
+    table: &str,
+    value: Option<String>,
+    label: &str,
+) -> ApiResult<Option<String>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let sql = format!("SELECT id FROM {table} WHERE id = ?1");
+    let exists: Option<String> = connection
+        .query_row(&sql, params![trimmed], |row| row.get(0))
+        .optional()?;
+    if exists.is_none() {
+        return Err(ApiError::not_found(format!(
+            "{label} '{trimmed}' not found"
+        )));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 pub fn update_project(
@@ -867,10 +1025,34 @@ pub fn update_project(
             Some(palette.trim().to_string())
         };
     }
+    if input.style_preset_id.is_some() {
+        project.style_preset_id = validate_project_reference(
+            connection,
+            "style_presets",
+            input.style_preset_id,
+            "Style preset",
+        )?;
+    }
+    if input.platform_preset_id.is_some() {
+        project.platform_preset_id = validate_project_reference(
+            connection,
+            "platform_presets",
+            input.platform_preset_id,
+            "Platform preset",
+        )?;
+    }
+    if input.voice_profile_id.is_some() {
+        project.voice_profile_id = validate_project_reference(
+            connection,
+            "voice_profiles",
+            input.voice_profile_id,
+            "Voice profile",
+        )?;
+    }
     project.updated_at = now();
 
     connection.execute(
-        "UPDATE projects SET name = ?1, description = ?2, language = ?3, source_text = ?4, tone = ?5, era = ?6, palette = ?7, updated_at = ?8 WHERE id = ?9",
+        "UPDATE projects SET name = ?1, description = ?2, language = ?3, source_text = ?4, tone = ?5, era = ?6, palette = ?7, style_preset_id = ?8, platform_preset_id = ?9, voice_profile_id = ?10, updated_at = ?11 WHERE id = ?12",
         params![
             project.name,
             project.description,
@@ -879,6 +1061,9 @@ pub fn update_project(
             project.tone,
             project.era,
             project.palette,
+            project.style_preset_id,
+            project.platform_preset_id,
+            project.voice_profile_id,
             project.updated_at,
             project.id
         ],
@@ -988,6 +1173,7 @@ pub fn duplicate_project(
         animation_preset_id: source.animation_preset_id.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
+        is_archived: false,
     };
 
     connection.execute(
@@ -1007,7 +1193,8 @@ pub fn duplicate_project(
             duplicate.palette,
             duplicate.animation_preset_id,
             duplicate.created_at,
-            duplicate.updated_at
+            duplicate.updated_at,
+            i64::from(duplicate.is_archived)
         ],
     )?;
 
@@ -1212,6 +1399,7 @@ pub fn import_project_zip(
         animation_preset_id,
         created_at: timestamp.clone(),
         updated_at: timestamp,
+        is_archived: false,
     };
 
     let project_dir = paths.project_dir(&project.id);
@@ -1302,7 +1490,8 @@ pub fn import_project_zip(
                 project.palette,
                 project.animation_preset_id,
                 project.created_at,
-                project.updated_at
+                project.updated_at,
+                i64::from(project.is_archived)
             ],
         )?;
         let remapped_voice = insert_project_data(
@@ -1514,6 +1703,77 @@ mod tests {
             get_project(&connection, &duplicate.id).unwrap_err().code,
             "NOT_FOUND"
         );
+    }
+
+    #[test]
+    fn project_overview_archive_and_wizard_references() {
+        let (_dir, connection, paths) = setup();
+        let project = create_project(
+            &connection,
+            &paths,
+            CreateProjectInput {
+                name: "Conte dashboard".into(),
+                source_text: Some("Il était une fois un long conte.".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let style_id: String = connection
+            .query_row(
+                "SELECT id FROM style_presets WHERE is_builtin = 1 ORDER BY created_at LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let voice_id: String = connection
+            .query_row(
+                "SELECT id FROM voice_profiles WHERE project_id IS NULL ORDER BY name LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let updated = update_project(
+            &connection,
+            &paths,
+            &project.id,
+            UpdateProjectInput {
+                style_preset_id: Some(style_id.clone()),
+                platform_preset_id: Some("platform-tiktok".into()),
+                voice_profile_id: Some(voice_id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.style_preset_id.as_deref(), Some(style_id.as_str()));
+        assert_eq!(
+            updated.platform_preset_id.as_deref(),
+            Some("platform-tiktok")
+        );
+        assert_eq!(updated.voice_profile_id.as_deref(), Some(voice_id.as_str()));
+
+        let overviews = list_projects_overview(&connection).unwrap();
+        assert_eq!(overviews.len(), 1);
+        assert_eq!(overviews[0].status_code, "script_pending");
+        assert_eq!(overviews[0].platform_names, vec!["TikTok".to_string()]);
+
+        let archived = set_project_archived(&connection, &paths, &project.id, true).unwrap();
+        assert!(archived.is_archived);
+        let reloaded = get_project(&connection, &project.id).unwrap();
+        assert!(reloaded.is_archived);
+        let archived_overview = list_projects_overview(&connection).unwrap();
+        assert!(archived_overview[0].project.is_archived);
+
+        let missing = update_project(
+            &connection,
+            &paths,
+            &project.id,
+            UpdateProjectInput {
+                style_preset_id: Some("missing".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing.code, "NOT_FOUND");
     }
 
     #[test]

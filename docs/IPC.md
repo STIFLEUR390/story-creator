@@ -40,6 +40,29 @@ type Project = {
   voiceProfileId: string | null
   createdAt: string
   updatedAt: string
+  isArchived: boolean
+}
+
+type ProjectOverview = {
+  project: Project
+  platformNames: string[]
+  status: string
+  statusCode: string
+  coverAssetId: string | null
+  episodesCount: number
+  scenesCount: number
+  linesCount: number
+  shotsCount: number
+  imagesCount: number
+}
+
+type RenderPreview = {
+  episodeId: string
+  platformId: string
+  mimeType: string
+  dataUrl: string
+  bytes: number
+  durationMs: number
 }
 
 type JobStatus = "queued" | "running" | "done" | "error" | "cancelled"
@@ -86,17 +109,19 @@ type BinariesDiagnostic = {
 
 ### Projets / stockage
 
-| Commande                  | Arguments                                                        | Retour                                                     | Notes                                                                                       |
-| ------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `projects_list`           | —                                                                | `Project[]`                                                | Triés par `updatedAt` décroissant.                                                          |
-| `project_get`             | `{ id }`                                                         | `Project`                                                  | `NOT_FOUND` si absent.                                                                      |
-| `project_create`          | `{ input: { name, description?, language?, sourceText? } }`      | `Project`                                                  | `name` trim non vide ≤ 200 car., langue défaut `fr`, crée l'arborescence + `manifest.json`. |
-| `project_update`          | `{ id, input: { name?, description?, language?, sourceText? } }` | `Project`                                                  | Valide nom/langue, réécrit le manifeste.                                                    |
-| `project_delete`          | `{ id }`                                                         | `void`                                                     | Supprime la ligne (cascade) et le dossier projet.                                           |
-| `project_duplicate`       | `{ id }`                                                         | `Project`                                                  | Nouveau nom `… (copie)`, copie les fichiers et recrée le manifeste.                         |
-| `project_export_zip`      | `{ id, destination }`                                            | `string`                                                   | Écrit `manifest.json` + `media/` dans le zip ; exclut `cache/` et `out/`.                   |
-| `project_import_zip`      | `{ zipPath }`                                                    | `Project`                                                  | Valide format/version du manifeste et chemins ; nouveau `id`.                               |
-| `project_cleanup_orphans` | —                                                                | `{ removedProjectDirs: string[], removedFiles: string[] }` | Supprime les dossiers projet inconnus et médias non référencés.                             |
+| Commande                  | Arguments                                                                                                                                   | Retour                                                     | Notes                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `projects_list`           | —                                                                                                                                           | `Project[]`                                                | Triés par `updatedAt` décroissant.                                                          |
+| `project_get`             | `{ id }`                                                                                                                                    | `Project`                                                  | `NOT_FOUND` si absent.                                                                      |
+| `project_create`          | `{ input: { name, description?, language?, sourceText? } }`                                                                                 | `Project`                                                  | `name` trim non vide ≤ 200 car., langue défaut `fr`, crée l'arborescence + `manifest.json`. |
+| `project_update`          | `{ id, input: { name?, description?, language?, sourceText?, tone?, era?, palette?, stylePresetId?, platformPresetId?, voiceProfileId? } }` | `Project`                                                  | Valide nom/langue/références, réécrit le manifeste.                                         |
+| `project_delete`          | `{ id }`                                                                                                                                    | `void`                                                     | Supprime la ligne (cascade) et le dossier projet.                                           |
+| `project_duplicate`       | `{ id }`                                                                                                                                    | `Project`                                                  | Nouveau nom `… (copie)`, copie les fichiers et recrée le manifeste.                         |
+| `project_export_zip`      | `{ id, destination }`                                                                                                                       | `string`                                                   | Écrit `manifest.json` + `media/` dans le zip ; exclut `cache/` et `out/`.                   |
+| `project_import_zip`      | `{ zipPath }`                                                                                                                               | `Project`                                                  | Valide format/version du manifeste et chemins ; nouveau `id`.                               |
+| `project_cleanup_orphans` | —                                                                                                                                           | `{ removedProjectDirs: string[], removedFiles: string[] }` | Supprime les dossiers projet inconnus et médias non référencés.                             |
+| `projects_overview`       | —                                                                                                                                           | `ProjectOverview[]`                                        | Jaquette, plateformes, statut et compteurs par projet.                                      |
+| `project_set_archived`    | `{ id, archived }`                                                                                                                          | `Project`                                                  | Archive ou désarchive un projet (manifeste mis à jour).                                     |
 
 ### Jobs
 
@@ -123,6 +148,8 @@ L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les co
 | `settings_set`                    | `{ key, value }`                                        | `void`                              | Valeur ≤ 4096 car.                                               |
 | `settings_delete`                 | `{ key }`                                               | `void`                              | —                                                                |
 | `settings_binaries_diagnostic`    | —                                                       | `BinariesDiagnostic`                | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs.       |
+| `settings_system_diagnostic`      | —                                                       | `SystemDiagnostic`                  | Espace disque et permissions données/cache/temp.                 |
+| `settings_preview_cache_file`     | `{ path }`                                              | `MediaPreview`                      | Aperçu image/audio limité au dossier `cache/` applicatif.        |
 | `settings_set_binary_path`        | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic`                | Vide/`null` efface ; chemin exécutable validé.                   |
 | `open_external_url`               | `{ url }`                                               | `void`                              | Liens `http(s)`/`mailto`/`tel` uniquement, identifiants refusés. |
 | `notification_permission`         | —                                                       | `"granted" \| "denied" \| "prompt"` | État de permission des notifications système.                    |
@@ -279,6 +306,7 @@ Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des
 | Commande          | Arguments                                                         | Retour                                                 |
 | ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------ |
 | `render_start`    | `{ input: { episodeId, platformPresetIds?, includeSubtitles? } }` | `Job` (kind `render`, progression via `job://updated`) |
+| `render_preview`  | `{ episodeId, platformPresetId }`                                 | `RenderPreview` (extrait 360p/15 s en data URL)        |
 | `render_validate` | `{ episodeId, platformPresetId }`                                 | `RenderQaReport`                                       |
 
 Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>-<slug>.mp4`, metadata JSON, probe et QA), `errors` par plateforme.
@@ -295,7 +323,7 @@ Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>
 - `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
 - `src/lib/ipc/platform.ts`, `subtitles.ts`, `render.ts` : plateformes/animations, sous-titres, rendu/QA.
 - `src/lib/ipc/notifications.ts`, `updater.ts` : notifications système et mise à jour manuelle.
-- Hooks : `useProjects`, `useJobs`, `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
+- Hooks : `useProjects`, `useProjectOverview`, `useJobs` (avec `loadLogs`), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
 
 ## Tests
 

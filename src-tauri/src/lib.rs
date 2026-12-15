@@ -125,6 +125,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             commands::projects::projects_list,
+            commands::projects::projects_overview,
             commands::projects::project_get,
             commands::projects::project_create,
             commands::projects::project_update,
@@ -134,6 +135,7 @@ pub fn run() {
             commands::projects::project_import_zip,
             commands::projects::project_cleanup_orphans,
             commands::projects::project_set_provider,
+            commands::projects::project_set_archived,
             commands::security::open_external_url,
             commands::notifications::notification_permission,
             commands::notifications::notification_request_permission,
@@ -149,6 +151,8 @@ pub fn run() {
             commands::settings::settings_set,
             commands::settings::settings_delete,
             commands::settings::settings_binaries_diagnostic,
+            commands::settings::settings_system_diagnostic,
+            commands::settings::settings_preview_cache_file,
             commands::settings::settings_set_binary_path,
             commands::providers::providers_list,
             commands::providers::provider_get,
@@ -229,6 +233,7 @@ pub fn run() {
             commands::subtitles::subtitle_fonts_list,
             commands::subtitles::subtitles_generate,
             commands::render::render_start,
+            commands::render::render_preview,
             commands::render::render_validate,
         ])
         .on_page_load(|webview, payload| {

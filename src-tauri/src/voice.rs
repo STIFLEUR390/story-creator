@@ -52,7 +52,7 @@ fn line_signature(
 
 fn load_timings(connection: &Connection, episode_id: &str) -> ApiResult<EpisodeTimings> {
     let mut statement = connection.prepare(
-        "SELECT l.id, l.position, l.text, l.duration_ms, a.relative_path FROM lines l LEFT JOIN assets a ON l.audio_asset_id = a.id WHERE l.episode_id = ?1 ORDER BY l.position ASC, l.created_at ASC",
+        "SELECT l.id, l.position, l.text, l.duration_ms, a.id, a.relative_path FROM lines l LEFT JOIN assets a ON l.audio_asset_id = a.id WHERE l.episode_id = ?1 ORDER BY l.position ASC, l.created_at ASC",
     )?;
     let rows = statement.query_map(params![episode_id], |row| {
         Ok((
@@ -61,12 +61,13 @@ fn load_timings(connection: &Connection, episode_id: &str) -> ApiResult<EpisodeT
             row.get::<_, String>(2)?,
             row.get::<_, Option<i64>>(3)?,
             row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(5)?,
         ))
     })?;
     let mut cursor = 0i64;
     let mut lines = Vec::new();
     for row in rows {
-        let (id, position, text, duration_ms, audio_path) = row?;
+        let (id, position, text, duration_ms, audio_asset_id, audio_path) = row?;
         let duration = duration_ms
             .filter(|value| *value > 0)
             .unwrap_or_else(|| estimate_duration_ms(&text));
@@ -80,6 +81,7 @@ fn load_timings(connection: &Connection, episode_id: &str) -> ApiResult<EpisodeT
             start_ms,
             end_ms,
             duration_ms: duration,
+            audio_asset_id,
             audio_path,
         });
     }
