@@ -81,6 +81,7 @@ pub struct ProjectData {
     pub lines: Vec<serde_json::Value>,
     pub shots: Vec<serde_json::Value>,
     pub soundtracks: Vec<serde_json::Value>,
+    pub pronunciation_rules: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -193,6 +194,11 @@ fn query_project_data(connection: &Connection, project_id: &str) -> ApiResult<Pr
         soundtracks: query_json_rows(
             connection,
             "SELECT st.* FROM soundtracks st JOIN episodes e ON st.episode_id = e.id WHERE e.project_id = ?1 ORDER BY e.number",
+            &[&project_id],
+        )?,
+        pronunciation_rules: query_json_rows(
+            connection,
+            "SELECT * FROM pronunciation_rules WHERE project_id = ?1 ORDER BY source COLLATE NOCASE",
             &[&project_id],
         )?,
     })
@@ -673,6 +679,38 @@ fn insert_project_data(
         )?;
     }
 
+    for row in &data.pronunciation_rules {
+        let source = json_string(row, "source");
+        let replacement = json_string(row, "replacement");
+        if source.trim().is_empty() || replacement.trim().is_empty() {
+            continue;
+        }
+        let mode = json_string(row, "mode");
+        let mode = if mode == "ipa" { "ipa" } else { "orthographic" };
+        insert_row(
+            connection,
+            "pronunciation_rules",
+            &[
+                "id",
+                "project_id",
+                "source",
+                "replacement",
+                "mode",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                SqlValue::Text(Uuid::new_v4().to_string()),
+                SqlValue::Text(project_id.to_string()),
+                SqlValue::Text(source),
+                SqlValue::Text(replacement),
+                SqlValue::Text(mode.to_string()),
+                SqlValue::Text(json_string(row, "createdAt")),
+                SqlValue::Text(json_string(row, "updatedAt")),
+            ],
+        )?;
+    }
+
     Ok(project_voice_profile_id.and_then(|old_id| voice_profile_ids.get(old_id).cloned()))
 }
 
@@ -955,6 +993,7 @@ pub fn create_project(
     )?;
 
     ensure_project_tree(paths, &project.id)?;
+    crate::pronunciation::seed_default_rules(connection, &project.id)?;
     write_manifest(connection, paths, &project)?;
     Ok(project)
 }

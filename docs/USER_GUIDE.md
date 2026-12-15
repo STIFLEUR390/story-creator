@@ -14,7 +14,9 @@ bun run tauri dev      # ouvre l'application desktop
 
 Pour produire un installeur : `bun run tauri build`. Les binaires ffmpeg/ffprobe sont embarqués en sidecars : aucune installation système de ffmpeg n'est requise pour l'utilisateur final. Voir [LICENSES.md](LICENSES.md) pour leurs licences.
 
-## 2. Configurer un fournisseur IA
+## 2. Configurer la voix et un fournisseur IA
+
+**TTS local hors ligne (recommandé, 0 €)** : ouvrir **Réglages → Voix**, section « Voix locales hors ligne (Piper) », télécharger une voix FR (`Siwis` recommandée, ~60 Mo, CC-BY 4.0 ; `MLS` CC-BY 4.0 ; `Gilles` CC0). Le téléchargement est repris après interruption, vérifié par SHA-256 et annulable. Le profil « Narrateur local — Siwis » est proposé en premier dans l'assistant ; le binaire `piper` doit être installé (ou chemin renseigné via `piper_path` / `STORY_CREATOR_PIPER_PATH`). Aucune clé API n'est nécessaire.
 
 1. Ouvrir **Réglages → Fournisseurs**.
 2. Deux profils sont préconfigurés : **FreeLLMAPI** (prioritaire) et **OpenRouter** (`https://openrouter.ai/api/v1`). Vous pouvez ajouter tout endpoint compatible OpenAI (nom, URL de base, modèles texte/image/TTS).
@@ -30,7 +32,7 @@ Endpoints utilisés : `POST /chat/completions` (texte structuré via `genai`), `
 2. **Assistant** (`/wizard`) : cadrez la durée, le style, les sous-titres, la musique et la voix, puis validez les estimations avant les générations lourdes.
 3. **Scénario** (`/studio`) : découpez le texte en épisodes et lignes de narration (100 mots/min environ). Chaque ligne est éditable, réordonnable, supprimable ou régénérable.
 4. **Bible de projet** : renseignez personnages, lieux, époque, palette et ton. Ces fiches sont injectées dans tous les prompts ; modifier une fiche signale les images à regénérer.
-5. **Voix off** : synthèse français ligne par ligne via l'API TTS OpenAI-compatible (modèle, voix et instructions configurables). Les fichiers sont nommés `<ep>-<NN>.wav`, mis en cache par hash texte+voix+paramètres et repris après interruption.
+5. **Voix off** : synthèse française ligne par ligne via Piper local (hors ligne) ou l'API TTS OpenAI-compatible en secours. Les fichiers sont nommés `<ep>-<NN>.wav`, mis en cache par hash texte+voix+paramètres et repris après interruption. Le **lexique de prononciation** (dans Studio → Voix) permet d'ajouter des règles mot → réécriture ou phonèmes IPA : le moteur reçoit le texte transformé, les lignes et sous-titres gardent l'orthographe originale ; aperçu, bouton « Prononcer », regénération ciblée d'une ligne, import/export JSON ; les noms du conte (Makeda → Makéda, Arwe → Arwé, etc.) sont prêts via « Noms du conte ».
 6. **Storyboard** : le nombre d'images est calculé à partir des durées audio réelles (`ceil(durée / 3,6)`), avec un prompt par image (style fixe + description + cadrage vertical + consignes anti-texte/filigrane). Générez par lots de 3 maximum ; les échecs sont retentis et seules les images manquantes sont régénérées.
 7. **Revue visuelle** : planches contact par épisode, marquage des images hors-sujet/brouillons/filigranes, remplacement par la bibliothèque média ou regénération. La bibliothèque permet d'importer images/audio locaux, définir le focus de recadrage 9:16, marquer les favoris et supprimer.
 8. **Bande son** : nappe synthétique paramétrable (drone + bruit rose filtré, fades) ou musique importée en boucle, ducking sous la voix, loudnorm -16 LUFS.
@@ -56,15 +58,16 @@ Les presets sont consultables et modifiables depuis **Réglages → Styles & pla
 - **Polices de sous-titres** : les polices sont détectées parmi celles installées sur le système (`fc-list` sous Linux) et validées pour éviter l'injection ASS. Installer une police française lisible (ex. DejaVu Sans) si la liste est vide.
 - **Sous-titres hors cadre** : réduire taille/contour ou augmenter la marge verticale ; vérifier les safe zones du preset plateforme.
 - **Erreurs fournisseur** : HTTP 401/403 = clé refusée ; 402 = crédit/quota épuisé ; 429 = limite de débit (retries automatiques avec backoff) ; 5xx = erreur serveur (retries). Les clés ne sont jamais affichées en clair dans l'interface ou les logs.
-- **Rendu bloqué** : l'annulation est coopérative et peut attendre la fin du processus ffmpeg en cours ; consulter les logs du job.
+- **Rendu bloqué** : l'annulation arrête le processus ffmpeg (SIGTERM puis SIGKILL), supprime le MP4 partiel et marque le job `cancelled` ; consulter les logs du job.
+- **TTS local indisponible** : vérifier que `piper` est dans le PATH ou configurer `piper_path`, et que la voix est téléchargée dans Réglages → Voix. En cas d'échec, le rendu bascule sur le fournisseur cloud configuré.
 - **QA filigrane** : la détection s'appuie sur les marqueurs de la revue visuelle, pas sur une analyse d'image automatique.
 
 ## 6. Licences des binaires et des voix
 
-Voir [LICENSES.md](LICENSES.md). En résumé : ffmpeg/ffprobe sont des binaires tiers GPL téléchargés au build (non versionnés) ; les voix sont synthétisées par les fournisseurs configurés et soumises à leurs conditions d'utilisation ; aucune police n'est embarquée dans l'application.
+Voir [LICENSES.md](LICENSES.md). En résumé : l'application est sous licence MIT ; ffmpeg/ffprobe et Piper sont des binaires tiers GPL lancés en sidecars ; les voix locales Piper sont CC-BY 4.0 (Siwis, MLS — attribution dans Réglages → Voix) ou CC0 (Gilles) et téléchargées à la demande ; aucune police de sous-titre n'est embarquée.
 
 ## 7. Modèle de données
 
-- **SQLite** (`story-creator.db` dans le dossier app data) : `projects`, `episodes`, `scenes`, `lines`, `characters`, `locations`, `style_presets`, `voice_profiles`, `providers`, `platform_presets`, `animation_presets`, `assets`, `shots`, `render_jobs`, `jobs`, `job_logs`, `settings`, etc. Les migrations versionnées sont dans `src-tauri/migrations/`.
+- **SQLite** (`story-creator.db` dans le dossier app data) : `projects`, `episodes`, `scenes`, `lines`, `characters`, `locations`, `style_presets`, `voice_profiles`, `providers`, `platform_presets`, `animation_presets`, `assets`, `storyboard_shots`, `pronunciation_rules`, `jobs`, `job_logs`, `settings`, etc. Les migrations versionnées sont dans `src-tauri/migrations/`.
 - **Fichiers projet** (`projects/<id>/`) : `manifest.json` versionné (format `story-creator-project`, version 1), `media/img`, `media/audio`, `out/`, `cache/`. Les chemins du manifeste sont relatifs et portables ; l'export/import zip ne contient aucun secret.
 - **Flux** : projet → épisodes/lignes → voix (audio + durées) → scénario/storyboard (shots/prompts) → images → bande son → sous-titres/animation → rendu/QA → exports plateformes. Détails complets dans [ARCHITECTURE.md](ARCHITECTURE.md) et le contrat IPC dans [IPC.md](IPC.md).

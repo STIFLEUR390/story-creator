@@ -73,7 +73,7 @@ function EpisodeStoryboardInner({
   const api = useStoryboard(episodeId)
   return (
     <div className="space-y-6">
-      <StudioVoice episodeId={episodeId} />
+      <StudioVoice projectId={projectId} episodeId={episodeId} />
       <StudioStoryboard api={api} imageAssets={imageAssets} />
       <StudioAnimation projectId={projectId} />
       <StudioSubtitles projectId={projectId} episodeId={episodeId} />
@@ -271,7 +271,16 @@ export function StoryStudio() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold">Studio</h1>
+          <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
+            <img
+              src="/logo.png"
+              alt=""
+              width={32}
+              height={32}
+              className="size-8 rounded-lg"
+            />
+            Studio
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Bible de projet, scénario éditable, storyboard et prompts d'images.
           </p>
@@ -280,9 +289,6 @@ export function StoryStudio() {
           <Button variant="outline" size="sm" render={<a href="/" />}>
             <ArrowLeftIcon />
             Mes projets
-          </Button>
-          <Button variant="outline" size="sm" render={<a href="/storyboard" />}>
-            Storyboard
           </Button>
           <Button variant="outline" size="sm" render={<a href="/wizard" />}>
             Assistant

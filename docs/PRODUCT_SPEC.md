@@ -8,7 +8,7 @@ Story Creator est une application desktop autonome (Tauri 2, Astro/React + Rust)
 
 - **Local-first** : les projets, médias et l'état de l'application vivent sur la machine de l'utilisateur. Aucun compte, aucun cloud, aucune télémétrie obligatoire.
 - **Autonome** : l'application embarque ffmpeg et ffprobe ; l'utilisateur ne doit pas installer de dépendances système pour produire une vidéo.
-- **Fournisseurs IA distants configurables** : OpenRouter est le fournisseur par défaut pour le texte, les images et la voix off via des API compatibles OpenAI. Les clés API restent dans le keyring du système d'exploitation.
+- **Fournisseurs IA configurables** : TTS local Piper hors ligne prioritaire pour la voix off (voix téléchargeables, lexique de prononciation), fournisseurs distants OpenAI-compatibles (FreeLLMAPI, OpenRouter) pour texte/images et TTS de secours. Les clés API restent dans le keyring du système d'exploitation.
 - **Langue** : interface et voix off en français au MVP ; le modèle de données prévoit une langue par projet.
 - **Usage personnel** : pas de multi-utilisateur, pas de synchronisation, priorité à la qualité de rendu et à la simplicité du parcours.
 

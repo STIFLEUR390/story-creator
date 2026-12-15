@@ -405,6 +405,9 @@ function WizardCadrage({
                 {selectableProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.name} ({profile.voice ?? profile.model ?? "auto"})
+                    {profile.providerId === "local-piper"
+                      ? " — hors ligne, 0 €"
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -475,7 +478,14 @@ function WizardCadrage({
               <span>~{estimatedEpisodes} épisode(s)</span>
               <span>~{estimatedMinutes.toFixed(1)} min de narration</span>
               <span>~{estimatedImages} image(s)</span>
-              <span>Voix : 1 appel TTS par ligne</span>
+              <span>
+                Voix :{" "}
+                {selectableProfiles.find(
+                  (profile) => profile.id === effectiveVoiceId
+                )?.providerId === "local-piper"
+                  ? "locale hors ligne (0 €)"
+                  : "1 appel TTS cloud par ligne"}
+              </span>
               <span>Rendu : local (0 €)</span>
             </div>
             <p className="mt-1 text-muted-foreground">

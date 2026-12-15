@@ -281,7 +281,7 @@ pub fn list_voice_profiles(
     let mut profiles = Vec::new();
     if let Some(project_id) = project_id {
         let sql = format!(
-            "SELECT {VOICE_COLUMNS} FROM voice_profiles WHERE project_id IS NULL OR project_id = ?1 ORDER BY project_id IS NOT NULL, name ASC"
+            "SELECT {VOICE_COLUMNS} FROM voice_profiles WHERE project_id IS NULL OR project_id = ?1 ORDER BY CASE WHEN id = 'voice-preset-local-siwis' THEN 0 ELSE 1 END, (provider_id = 'local-piper') DESC, project_id IS NOT NULL, name ASC"
         );
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(params![project_id], voice_profile_from_row)?;
@@ -289,7 +289,9 @@ pub fn list_voice_profiles(
             profiles.push(row?);
         }
     } else {
-        let sql = format!("SELECT {VOICE_COLUMNS} FROM voice_profiles ORDER BY name ASC");
+        let sql = format!(
+            "SELECT {VOICE_COLUMNS} FROM voice_profiles ORDER BY CASE WHEN id = 'voice-preset-local-siwis' THEN 0 ELSE 1 END, (provider_id = 'local-piper') DESC, name ASC"
+        );
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map([], voice_profile_from_row)?;
         for row in rows {

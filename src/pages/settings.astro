@@ -2,6 +2,7 @@
 import Layout from "@/layouts/main.astro"
 import { SettingsDiagnostics } from "@/components/settings-diagnostics"
 import { SettingsGeneral } from "@/components/settings-general"
+import { SettingsLicenses } from "@/components/settings-licenses"
 import { SettingsNotifications } from "@/components/settings-notifications"
 import { SettingsProviders } from "@/components/settings-providers"
 import { SettingsSamples } from "@/components/settings-samples"
@@ -45,5 +46,6 @@ import { SettingsVoices } from "@/components/settings-voices"
     <SettingsSystem client:load />
     <SettingsNotifications client:load />
     <SettingsUpdates client:load />
+    <SettingsLicenses client:load />
   </div>
 </Layout>

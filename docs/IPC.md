@@ -326,10 +326,44 @@ Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>
 - `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
 - `src/lib/ipc/platform.ts`, `subtitles.ts`, `render.ts` : plateformes/animations, sous-titres, rendu/QA.
 - `src/lib/ipc/notifications.ts`, `updater.ts`, `dialog.ts` : notifications système, mise à jour manuelle et sélecteurs de fichiers natifs.
-- Hooks : `useProjects`, `useProjectOverview`, `useJobs` (avec `loadLogs`), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
+- Hooks : 18 hooks, dont `useProjects`, `useProjectOverview`, `useJobs` (avec `loadLogs`), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`, `useMobile`.
+- `src/lib/ipc/local_tts.ts`, `pronunciation.ts` : voix locales Piper (liste/téléchargement/annulation/suppression) et lexique de prononciation (règles, aperçu, synthèse, import/export).
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (64 tests + 7 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires (dont encodeurs H.264 matériels), providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones, rendu de 4 variantes 1080×1920 avec QA ffprobe/frames/black/freeze/silence et aperçu vidéo, dialogues natifs. Smoke OpenRouter : `real_openrouter_smoke_test`, `real_openrouter_image_smoke_test`, `real_openrouter_tts_smoke_test` avec `STORY_CREATOR_API_KEY_OPENROUTER`.
-- Front : `bun test` (5 tests : formatage, redaction des secrets, messages d'erreur IPC), `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`. CI : `.github/workflows/ci.yml`.
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (72 tests + 7 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires (dont encodeurs H.264 matériels), providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones, rendu de 4 variantes 1080×1920 + golden render, TTS local Piper factice, téléchargement des voix, lexique de prononciation, annulation effective de ffmpeg avec QA ffprobe/frames/black/freeze/silence et aperçu vidéo, dialogues natifs. Smoke OpenRouter : `real_openrouter_smoke_test`, `real_openrouter_image_smoke_test`, `real_openrouter_tts_smoke_test` avec `STORY_CREATOR_API_KEY_OPENROUTER`.
+- Front : `bun test` (18 tests : formatage, redaction des secrets, messages d'erreur IPC, hooks IPC et composants wizard/storyboard/fournisseurs), `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`. CI : `.github/workflows/ci.yml`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.
+
+
+## Commandes implémentées (Phase 7 / v1.5)
+
+### Voix locale Piper
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `local_tts_list_voices` | — | `LocalTtsVoice[]` (nom, langue, taille, licence, URL, SHA-256, `downloaded`) |
+| `local_tts_download_voice` | `{ voiceId }` | `LocalTtsVoice` (événements `local-tts://download` : progression/annulation/erreur ; reprise après interruption) |
+| `local_tts_cancel_download` | `{ voiceId }` | `boolean` |
+| `local_tts_delete_voice` | `{ voiceId }` | `LocalTtsVoice[]` |
+
+Le provider intégré `local-piper` (priorité 0, `tts: true`) utilise ces voix via `tts`/`voice_generate_episode` sans clé API ; `voice_generate_episode` accepte `lineIds` pour une régénération ciblée.
+
+### Lexique de prononciation
+
+| Commande | Arguments | Retour |
+| --- | --- | --- |
+| `pronunciation_rules_list` | `{ projectId }` | `PronunciationRule[]` |
+| `pronunciation_rule_save` | `{ projectId, input: { id?, source, replacement, mode? } }` | `PronunciationRule[]` |
+| `pronunciation_rule_delete` | `{ projectId, id }` | `PronunciationRule[]` |
+| `pronunciation_rules_seed` | `{ projectId }` | `PronunciationRule[]` (noms du conte) |
+| `pronunciation_preview` | `{ projectId, text }` | `PronunciationPreview` (transformed, appliedRules, candidates) |
+| `pronunciation_synthesize_preview` | `{ projectId, input: TtsSynthesizeInput }` | `PronunciationSynthesizePreview` (texte transformé + audio data URL) |
+| `pronunciation_lexicon_export` / `pronunciation_lexicon_export_file` | `{ projectId }` / `{ projectId, destination }` | JSON / chemin écrit |
+| `pronunciation_lexicon_import` | `{ projectId, json }` | `PronunciationRule[]` |
+
+Le lexique est inclus dans `manifest.json` et les exports/imports ZIP de projet. Panneau de sélection des fichiers JSON : `dialog_pick_lexicon_file`.
+
+### Événements v1.5
+
+- `local-tts://download` — payload `{ voiceId, fileName, downloadedBytes, totalBytes, status: downloading|done|error|cancelled, error }`.

@@ -598,6 +598,7 @@ export type VoiceGenerateInput = {
   providerId?: string | null
   model?: string | null
   force?: boolean | null
+  lineIds?: string[] | null
 }
 
 export type VoiceLineOutcome = {
@@ -967,3 +968,70 @@ export type UpdateCheckResult = {
 
 export const JOB_UPDATED_EVENT = "job://updated"
 export const JOB_LOG_EVENT = "job://log"
+
+export type PronunciationMode = "orthographic" | "ipa"
+
+export type PronunciationRule = {
+  id: string
+  projectId: string
+  source: string
+  replacement: string
+  mode: PronunciationMode
+  createdAt: string
+  updatedAt: string
+}
+
+export type PronunciationRuleInput = {
+  id?: string | null
+  source: string
+  replacement: string
+  mode?: PronunciationMode | null
+}
+
+export type AppliedPronunciationRule = {
+  source: string
+  replacement: string
+  mode: PronunciationMode
+}
+
+export type PronunciationPreview = {
+  original: string
+  transformed: string
+  appliedRules: AppliedPronunciationRule[]
+  candidates: string[]
+}
+
+export type PronunciationSynthesizePreview = {
+  original: string
+  transformed: string
+  appliedRules: AppliedPronunciationRule[]
+  result: TtsSynthesizeResult
+  mimeType: string
+  dataUrl: string
+}
+
+export type LocalTtsVoice = {
+  id: string
+  label: string
+  language: string
+  quality: string
+  license: string
+  attribution: string | null
+  bytes: number
+  url: string
+  sha256: string
+  configBytes: number
+  configUrl: string
+  configSha256: string
+  downloaded: boolean
+  default: boolean
+}
+
+export type LocalVoiceDownloadEvent = {
+  voiceId: string
+  fileName: string
+  downloadedBytes: number
+  totalBytes: number
+  status: "downloading" | "done" | "error" | "cancelled"
+  error: string | null
+}

@@ -1,0 +1,28 @@
+name: Dependency watch
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Cargo audit (non bloquant)
+        continue-on-error: true
+        run: cargo audit --file src-tauri/Cargo.lock
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Bun audit (non bloquant)
+        continue-on-error: true
+        run: bun audit

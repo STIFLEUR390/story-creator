@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::ai_http::{DEFAULT_RETRY_BASE_MS, join_url, send_json_with_retry};
 use crate::binaries;
 use crate::error::{ApiError, ApiResult};
+use crate::local_tts;
 use crate::models::{TtsSynthesizeInput, TtsSynthesizeResult};
 use crate::presets;
 use crate::providers;
@@ -262,6 +263,7 @@ pub async fn synthesize_speech(
         provider: crate::models::ProviderConfig,
         model: String,
         voice: Option<String>,
+        format: String,
         key: String,
     }
 
@@ -279,7 +281,12 @@ pub async fn synthesize_speech(
         let Some(model) = model else {
             continue;
         };
-        let plan_voice = if provider.kind == "openrouter" {
+        let plan_voice = if provider.kind == "local-piper" {
+            match &voice {
+                Some(value) => Some(value.clone()),
+                None => continue,
+            }
+        } else if provider.kind == "openrouter" {
             voice
                 .as_ref()
                 .filter(|value| !is_shared_openai_voice(value))
@@ -290,6 +297,11 @@ pub async fn synthesize_speech(
                 None => continue,
             }
         };
+        let plan_format = if provider.kind == "local-piper" {
+            "wav".to_string()
+        } else {
+            format.clone()
+        };
         let key = cache_key(
             &provider.id,
             &model,
@@ -297,13 +309,14 @@ pub async fn synthesize_speech(
             &language,
             &instructions,
             speed,
-            &format,
+            &plan_format,
             &text,
         );
         plans.push(CandidatePlan {
             provider,
             model,
             voice: plan_voice,
+            format: plan_format,
             key,
         });
     }
@@ -337,7 +350,7 @@ pub async fn synthesize_speech(
                 provider_id: plan.provider.id.clone(),
                 model: plan.model.clone(),
                 voice: plan.voice.clone().unwrap_or_else(|| "default".to_string()),
-                format: format.clone(),
+                format: plan.format.clone(),
                 path: cached_path.to_string_lossy().to_string(),
                 relative_path: paths.cache_relative_path(
                     input.project_id.as_deref(),
@@ -356,6 +369,59 @@ pub async fn synthesize_speech(
     let mut last_error: Option<ApiError> = None;
 
     for plan in &plans {
+        if plan.provider.kind == "local-piper" {
+            let voice = plan.voice.clone().unwrap_or_default();
+            std::fs::create_dir_all(&cache_dir)?;
+            let file_name = format!("{}.{}", plan.key, plan.format);
+            let target = cache_dir.join(&file_name);
+            let temp = cache_dir.join(format!("{}.part.wav", plan.key));
+            let _ = std::fs::remove_file(&temp);
+            let synthesis = {
+                let connection = db
+                    .lock()
+                    .map_err(|_| ApiError::internal("Database lock poisoned"))?;
+                local_tts::synthesize_wav(&connection, paths, &voice, &text, &temp, speed)
+            };
+            if let Err(error) = synthesis {
+                attempt_errors.push(format!("{}: {}", plan.provider.id, error.message));
+                last_error = Some(error);
+                continue;
+            }
+            if let Err(error) = std::fs::rename(&temp, &target) {
+                let _ = std::fs::remove_file(&temp);
+                attempt_errors.push(format!("{}: {error}", plan.provider.id));
+                last_error = Some(ApiError::internal(format!("Cache audio local: {error}")));
+                continue;
+            }
+            let duration_ms = {
+                let connection = db
+                    .lock()
+                    .map_err(|_| ApiError::internal("Database lock poisoned"))?;
+                match binaries::probe_audio_duration_ms(&connection, &target, &plan.format) {
+                    Ok(duration) => duration,
+                    Err(error) => {
+                        let _ = std::fs::remove_file(&target);
+                        return Err(error);
+                    }
+                }
+            };
+            return Ok(TtsSynthesizeResult {
+                provider_id: plan.provider.id.clone(),
+                model: plan.model.clone(),
+                voice,
+                format: plan.format.clone(),
+                path: target.to_string_lossy().to_string(),
+                relative_path: paths.cache_relative_path(
+                    input.project_id.as_deref(),
+                    "tts",
+                    &file_name,
+                ),
+                duration_ms,
+                bytes: std::fs::metadata(&target)?.len() as usize,
+                cached: false,
+                cache_key: plan.key.clone(),
+            });
+        }
         let api_key = match secrets::require_api_key(&plan.provider.id) {
             Ok(key) => key,
             Err(error) => {
@@ -369,7 +435,7 @@ pub async fn synthesize_speech(
             &plan.model,
             &text,
             plan.voice.as_deref(),
-            &format,
+            &plan.format,
             speed,
             Some(&instructions),
         );
@@ -413,7 +479,7 @@ pub async fn synthesize_speech(
         }
 
         std::fs::create_dir_all(&cache_dir)?;
-        let file_name = format!("{}.{}", plan.key, format);
+        let file_name = format!("{}.{}", plan.key, plan.format);
         let target = cache_dir.join(&file_name);
         let temp = cache_dir.join(format!("{file_name}.tmp"));
         std::fs::write(&temp, &bytes)?;
@@ -423,7 +489,7 @@ pub async fn synthesize_speech(
             let connection = db
                 .lock()
                 .map_err(|_| ApiError::internal("Database lock poisoned"))?;
-            match binaries::probe_audio_duration_ms(&connection, &target, &format) {
+            match binaries::probe_audio_duration_ms(&connection, &target, &plan.format) {
                 Ok(duration) => duration,
                 Err(error) => {
                     let _ = std::fs::remove_file(&target);
@@ -436,7 +502,7 @@ pub async fn synthesize_speech(
             provider_id: plan.provider.id.clone(),
             model: plan.model.clone(),
             voice: plan.voice.clone().unwrap_or_else(|| "default".to_string()),
-            format: format.clone(),
+            format: plan.format.clone(),
             path: target.to_string_lossy().to_string(),
             relative_path: paths.cache_relative_path(
                 input.project_id.as_deref(),

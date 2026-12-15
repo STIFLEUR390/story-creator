@@ -3,14 +3,17 @@ import "@/styles/global.css"
 import { ExternalLinkGuard } from "@/components/external-link-guard"
 import { JobNotifications } from "@/components/job-notifications"
 import { PreferencesSync } from "@/components/preferences-sync"
-import { DebugPanel } from "@/components/debug-panel"
+
+const DebugPanel = import.meta.env.DEV
+  ? (await import("@/dev/debug-panel")).DebugPanel
+  : null
 ---
 
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <title>Story Creator</title>
   </head>
   <body>
@@ -18,7 +21,7 @@ import { DebugPanel } from "@/components/debug-panel"
       <PreferencesSync client:load />
       <ExternalLinkGuard client:load />
       <JobNotifications client:load />
-      {import.meta.env.DEV ? <DebugPanel client:load /> : null}
+      {DebugPanel ? <DebugPanel client:load /> : null}
       <slot />
     </main>
   </body>

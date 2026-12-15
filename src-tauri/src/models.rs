@@ -664,6 +664,56 @@ pub struct VoiceGenerateInput {
     pub provider_id: Option<String>,
     pub model: Option<String>,
     pub force: Option<bool>,
+    pub line_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PronunciationRule {
+    pub id: String,
+    pub project_id: String,
+    pub source: String,
+    pub replacement: String,
+    pub mode: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PronunciationRuleInput {
+    pub id: Option<String>,
+    pub source: String,
+    pub replacement: String,
+    pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedPronunciationRule {
+    pub source: String,
+    pub replacement: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PronunciationPreview {
+    pub original: String,
+    pub transformed: String,
+    pub applied_rules: Vec<AppliedPronunciationRule>,
+    pub candidates: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PronunciationSynthesizePreview {
+    pub original: String,
+    pub transformed: String,
+    pub applied_rules: Vec<AppliedPronunciationRule>,
+    pub result: TtsSynthesizeResult,
+    pub mime_type: String,
+    pub data_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1260,4 +1310,34 @@ pub struct UpdateCheckResult {
     pub version: Option<String>,
     pub date: Option<String>,
     pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalTtsVoice {
+    pub id: String,
+    pub label: String,
+    pub language: String,
+    pub quality: String,
+    pub license: String,
+    pub attribution: Option<String>,
+    pub bytes: i64,
+    pub url: String,
+    pub sha256: String,
+    pub config_bytes: i64,
+    pub config_url: String,
+    pub config_sha256: String,
+    pub downloaded: bool,
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalVoiceDownloadEvent {
+    pub voice_id: String,
+    pub file_name: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub status: String,
+    pub error: Option<String>,
 }

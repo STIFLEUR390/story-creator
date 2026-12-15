@@ -99,9 +99,12 @@ fn validate_base_url(value: &str) -> ApiResult<String> {
 
 fn validate_kind(value: Option<&str>) -> ApiResult<String> {
     let kind = value.unwrap_or("openai-compatible").trim().to_lowercase();
-    if !matches!(kind.as_str(), "openai-compatible" | "openrouter") {
+    if !matches!(
+        kind.as_str(),
+        "openai-compatible" | "openrouter" | "local-piper"
+    ) {
         return Err(ApiError::validation(
-            "Type de provider inconnu (attendu: openai-compatible ou openrouter)",
+            "Type de provider inconnu (attendu: openai-compatible, openrouter ou local-piper)",
         ));
     }
     Ok(kind)
@@ -178,8 +181,12 @@ pub fn create_provider(
         _ => Uuid::new_v4().to_string(),
     };
     let name = validate_provider_name(&input.name)?;
-    let base_url = validate_base_url(&input.base_url)?;
     let kind = validate_kind(input.kind.as_deref())?;
+    let base_url = if kind == "local-piper" {
+        "local://piper".to_string()
+    } else {
+        validate_base_url(&input.base_url)?
+    };
     let models = validate_models(input.models.unwrap_or_default())?;
     let capabilities = input.capabilities.unwrap_or_default();
     let priority = validate_priority(input.priority.unwrap_or(100))?;
@@ -231,13 +238,17 @@ pub fn update_provider(
         Some(value) => validate_provider_name(&value)?,
         None => current.name,
     };
-    let base_url = match input.base_url {
-        Some(value) => validate_base_url(&value)?,
-        None => current.base_url,
-    };
     let kind = match input.kind {
         Some(value) => validate_kind(Some(&value))?,
         None => current.kind,
+    };
+    let base_url = if kind == "local-piper" {
+        "local://piper".to_string()
+    } else {
+        match input.base_url {
+            Some(value) => validate_base_url(&value)?,
+            None => current.base_url,
+        }
     };
     let models = validate_models(input.models.unwrap_or(current.models))?;
     let capabilities = input.capabilities.unwrap_or(current.capabilities);
@@ -429,6 +440,19 @@ pub async fn test_provider_connection(
         image: validate_model_list(&provider.models.image, &[]),
         tts: validate_model_list(&provider.models.tts, &[]),
     };
+
+    if provider.kind == "local-piper" {
+        return ProviderConnectionTest {
+            ok: true,
+            provider_id: provider.id.clone(),
+            status: None,
+            latency_ms: started.elapsed().as_millis() as u64,
+            message: "TTS local Piper (hors ligne, sans clé API)".to_string(),
+            models_count: provider.models.tts.len(),
+            available_models: provider.models.tts.clone(),
+            validation,
+        };
+    }
 
     let api_key = match secrets::require_api_key(&provider.id) {
         Ok(key) => key,

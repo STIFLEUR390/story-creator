@@ -8,6 +8,7 @@ on:
 
 jobs:
   publish-tauri:
+    environment: release
     permissions:
       contents: write
     strategy:

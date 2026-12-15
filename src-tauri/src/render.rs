@@ -1,7 +1,9 @@
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -20,6 +22,60 @@ use crate::storage::{self, StoragePaths};
 use crate::subtitles;
 
 const TRANSITION_SECONDS: f64 = 0.35;
+
+fn terminate_child(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+        }
+        unsafe {
+            kill(child.id() as i32, 15);
+        }
+        let deadline = Instant::now() + Duration::from_millis(800);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let _ = child.kill();
+}
+
+// Polls the child instead of blocking so a cancelled job stops ffmpeg within ~50 ms.
+fn run_process(
+    command: &mut Command,
+    context: Option<&JobContext>,
+    partial_output: Option<&Path>,
+) -> std::io::Result<std::process::Output> {
+    let interrupted = || std::io::Error::new(ErrorKind::Interrupted, "JOB_CANCELLED");
+    if context.is_some_and(JobContext::cancelled) {
+        return Err(interrupted());
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let Some(context) = context else {
+        return child.wait_with_output();
+    };
+    loop {
+        if child.try_wait()?.is_some() {
+            return child.wait_with_output();
+        }
+        if context.cancelled() {
+            terminate_child(&mut child);
+            let _ = child.wait_with_output();
+            if let Some(path) = partial_output {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(interrupted());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 fn escape_number(value: f64) -> String {
     format!("{value:.4}")
@@ -257,6 +313,7 @@ fn render_one(
     platform: &PlatformPreset,
     animation: &crate::models::AnimationPreset,
     include_subtitles: bool,
+    context: Option<&JobContext>,
 ) -> ApiResult<RenderOutput> {
     let storyboard = crate::storyboard::get_storyboard(connection, episode_id)?;
     if storyboard.shots.is_empty() {
@@ -453,11 +510,21 @@ fn render_one(
             attempt_args.push("+faststart".to_string());
         }
         attempt_args.push(output_path.to_string_lossy().to_string());
-        let output = Command::new(&ffmpeg)
-            .args(&attempt_args)
-            .current_dir(&out_dir)
-            .output()
-            .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Rendu ffmpeg: {error}")))?;
+        let mut command = Command::new(&ffmpeg);
+        command.args(&attempt_args).current_dir(&out_dir);
+        let output = match run_process(&mut command, context, Some(&output_path)) {
+            Ok(output) => output,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {
+                return Err(ApiError::new("JOB_CANCELLED", "JOB_CANCELLED"));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&output_path);
+                return Err(ApiError::new(
+                    "FFMPEG_ERROR",
+                    format!("Rendu ffmpeg: {error}"),
+                ));
+            }
+        };
         if output.status.success() {
             rendered = true;
             break;
@@ -526,6 +593,7 @@ pub fn render_episode(
     platform_ids: Option<Vec<String>>,
     include_subtitles: bool,
     progress: &mut dyn FnMut(f64, &str),
+    context: Option<&JobContext>,
 ) -> ApiResult<RenderBatchResult> {
     let project_id: String = connection
         .query_row(
@@ -547,6 +615,9 @@ pub fn render_episode(
     let mut outputs = Vec::new();
     let mut errors = Vec::new();
     for (index, platform) in platforms.iter().enumerate() {
+        if context.is_some_and(JobContext::cancelled) {
+            return Err(ApiError::new("JOB_CANCELLED", "JOB_CANCELLED"));
+        }
         progress(
             index as f64 / platforms.len().max(1) as f64 * 0.9,
             &format!(
@@ -564,8 +635,10 @@ pub fn render_episode(
             platform,
             &animation,
             include_subtitles,
+            context,
         ) {
             Ok(output) => outputs.push(output),
+            Err(error) if error.message == "JOB_CANCELLED" => return Err(error),
             Err(error) => errors.push(RenderError {
                 platform_id: Some(platform.id.clone()),
                 message: error.message,
@@ -612,6 +685,7 @@ pub fn run_render_job(context: &JobContext, paths: &StoragePaths) -> Result<Valu
         input.platform_preset_ids,
         input.include_subtitles.unwrap_or(true),
         &mut progress,
+        Some(context),
     )
     .map_err(|error| error.message)?;
     serde_json::to_value(result).map_err(|error| error.to_string())
@@ -756,10 +830,20 @@ mod tests {
     use std::process::Command;
     use tempfile::tempdir;
 
-    fn ffmpeg_or_skip(connection: &Connection) -> Option<PathBuf> {
-        binaries::tool_path(connection, BinaryKind::Ffmpeg)
+    fn require_ffmpeg(connection: &Connection) -> PathBuf {
+        let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)
             .ok()
-            .filter(|p| p.is_file())
+            .filter(|path| path.is_file())
+            .expect(
+                "ffmpeg est requis pour les tests de rendu (installer ffmpeg ou lancer `bun run fetch:ffmpeg`)",
+            );
+        binaries::tool_path(connection, BinaryKind::Ffprobe)
+            .ok()
+            .filter(|path| path.is_file())
+            .expect(
+                "ffprobe est requis pour les tests de rendu (installer ffmpeg ou lancer `bun run fetch:ffmpeg`)",
+            );
+        ffmpeg
     }
 
     fn image(ffmpeg: &Path, path: &Path, color: &str) {
@@ -805,14 +889,204 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn cancelling_job_kills_long_process_and_removes_partial_output() {
+        use std::time::{Duration, Instant};
+        let dir = tempdir().unwrap();
+        let partial = dir.path().join("partial.mp4");
+        let context = JobContext::test_instance();
+        let canceller = {
+            let context = context.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                context.request_cancel();
+            })
+        };
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            "echo partial > \"$0\"; exec sleep 30",
+            partial.to_str().unwrap(),
+        ]);
+        let start = Instant::now();
+        let result = run_process(&mut command, Some(&context), Some(&partial));
+        canceller.join().unwrap();
+        let error = result.expect_err("process should be cancelled");
+        assert_eq!(error.kind(), ErrorKind::Interrupted);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "took {:?}",
+            start.elapsed()
+        );
+        assert!(!partial.exists(), "partial output must be removed");
+    }
+
+    #[test]
+    fn golden_render_is_deterministic_and_complete() {
+        use crate::storyboard::{canonical_shot_image_relative, get_storyboard};
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let ffmpeg = require_ffmpeg(&connection);
+        let project = create_project(
+            &connection,
+            &paths,
+            CreateProjectInput {
+                name: "Golden".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let timestamp = chrono::Utc::now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO episodes (id, project_id, number, title, created_at, updated_at) VALUES ('ep-golden', ?1, 1, 'Épisode golden', ?2, ?2)",
+                params![project.id, timestamp],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO scenes (id, episode_id, position, title, description, created_at, updated_at) VALUES ('sc-golden', 'ep-golden', 1, 'Scène', 'Trois plans fixes.', ?1, ?1)",
+                params![timestamp],
+            )
+            .unwrap();
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden");
+        let texts = [
+            "Le baobab écoute les ancêtres.",
+            "La rivière raconte l'histoire.",
+            "Le vent répond doucement.",
+        ];
+        for (index, text) in texts.iter().enumerate() {
+            let position = index as i64 + 1;
+            let suffix = format!("{position:02}");
+            let image_relative = canonical_shot_image_relative(1, position);
+            let image_path = paths.project_dir(&project.id).join(&image_relative);
+            std::fs::create_dir_all(image_path.parent().unwrap()).unwrap();
+            std::fs::copy(fixture_dir.join(format!("shot-{suffix}.png")), &image_path).unwrap();
+            let audio_relative = format!("media/audio/01-{suffix}.wav");
+            let audio_path = paths.project_dir(&project.id).join(&audio_relative);
+            std::fs::create_dir_all(audio_path.parent().unwrap()).unwrap();
+            std::fs::copy(fixture_dir.join(format!("line-{suffix}.wav")), &audio_path).unwrap();
+            let image_asset = format!("golden-image-{position}");
+            let audio_asset = format!("golden-audio-{position}");
+            connection
+                .execute(
+                    "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, bytes, width, height, created_at, updated_at) VALUES (?1, ?2, 'ep-golden', 'image', ?3, 'image/png', ?4, 108, 192, ?5, ?5)",
+                    params![
+                        image_asset,
+                        project.id,
+                        image_relative,
+                        std::fs::metadata(&image_path).unwrap().len() as i64,
+                        timestamp
+                    ],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, bytes, duration_ms, created_at, updated_at) VALUES (?1, ?2, 'ep-golden', 'audio', ?3, 'audio/wav', ?4, 3000, ?5, ?5)",
+                    params![
+                        audio_asset,
+                        project.id,
+                        audio_relative,
+                        std::fs::metadata(&audio_path).unwrap().len() as i64,
+                        timestamp
+                    ],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO lines (id, episode_id, scene_id, position, text, duration_ms, audio_asset_id, created_at, updated_at) VALUES (?1, 'ep-golden', 'sc-golden', ?2, ?3, 3000, ?4, ?5, ?5)",
+                    params![
+                        format!("golden-line-{position}"),
+                        position,
+                        text,
+                        audio_asset,
+                        timestamp
+                    ],
+                )
+                .unwrap();
+            let start_ms = index as i64 * 3000;
+            connection
+                .execute(
+                    "INSERT INTO storyboard_shots (id, episode_id, scene_id, position, start_ms, end_ms, duration_ms, description, prompt, prompt_hash, image_asset_id, image_generated_prompt_hash, crop_focus_x, crop_focus_y, created_at, updated_at) VALUES (?1, 'ep-golden', 'sc-golden', ?2, ?3, ?4, 3000, ?5, 'prompt golden', 'golden-hash', ?6, 'golden-hash', 0.5, 0.5, ?7, ?7)",
+                    params![
+                        format!("golden-shot-{position}"),
+                        position,
+                        start_ms,
+                        start_ms + 3000,
+                        text,
+                        image_asset,
+                        timestamp
+                    ],
+                )
+                .unwrap();
+        }
+        let shots = get_storyboard(&connection, "ep-golden").unwrap().shots;
+        assert_eq!(shots.len(), 3);
+        for shot in &shots {
+            assert!(
+                (3000..=5000).contains(&shot.duration_ms),
+                "durée de plan hors 3-5 s: {} ms",
+                shot.duration_ms
+            );
+        }
+        let mut progress = |_percent: f64, _message: &str| {};
+        let result = render_episode(
+            &connection,
+            &paths,
+            "ep-golden",
+            Some(vec!["platform-tiktok".to_string()]),
+            true,
+            &mut progress,
+            None,
+        )
+        .unwrap();
+        assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
+        assert_eq!(result.outputs.len(), 1);
+        let output = &result.outputs[0];
+        assert!(Path::new(&output.path).is_file());
+        assert!(output.qa.ok, "QA errors: {:?}", output.qa.errors);
+        assert_eq!(output.qa.probe.width, 1080);
+        assert_eq!(output.qa.probe.height, 1920);
+        assert!((output.qa.probe.fps - 30.0).abs() < 0.2);
+        assert_eq!(output.qa.probe.video_codec.as_deref(), Some("h264"));
+        assert_eq!(output.qa.probe.audio_codec.as_deref(), Some("aac"));
+        assert!(output.qa.probe.faststart);
+        assert!(
+            (output.qa.probe.duration_ms - 9000).abs() < 300,
+            "durée {} ms",
+            output.qa.probe.duration_ms
+        );
+        assert_eq!(output.qa.frames.len(), 3);
+        assert!(
+            output
+                .qa
+                .checks
+                .iter()
+                .any(|check| check.name == "subtitles_readable" && check.ok)
+        );
+        let subtitle_path = paths.project_dir(&project.id).join("out/01-tiktok.ass");
+        let subtitles = std::fs::read_to_string(&subtitle_path).unwrap();
+        for text in texts {
+            assert!(
+                subtitles.contains(text),
+                "sous-titre absent: {text} dans {subtitles}"
+            );
+        }
+        let mix_path = paths.project_dir(&project.id).join("out/01-mix.wav");
+        let lufs = crate::soundtrack::measure_integrated_lufs(&ffmpeg, &mix_path).unwrap();
+        assert!(
+            (lufs - (-16.0)).abs() < 3.0,
+            "loudness hors cible: {lufs} LUFS"
+        );
+    }
+
+    #[test]
     fn renders_valid_mp4_variants_from_manifest() {
         let dir = tempdir().unwrap();
         let paths = StoragePaths::new(dir.path().join("app-data"));
         let connection = open_database(&paths.db_path).unwrap();
-        let Some(ffmpeg) = ffmpeg_or_skip(&connection) else {
-            eprintln!("ffmpeg indisponible, test de rendu ignoré");
-            return;
-        };
+        let ffmpeg = require_ffmpeg(&connection);
         let project = create_project(
             &connection,
             &paths,
@@ -901,6 +1175,7 @@ mod tests {
             Some(platforms),
             true,
             &mut progress,
+            None,
         )
         .unwrap();
         assert_eq!(result.outputs.len(), 4, "errors: {:?}", result.errors);

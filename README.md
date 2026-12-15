@@ -9,17 +9,19 @@ Les projets, médias et réglages restent sur la machine (SQLite + fichiers dans
 ## Fonctionnalités
 
 - **Gestion multi-projets** (`/`) : jaquette, plateformes, statut d’avancement, recherche, archivage, duplication, suppression, import de texte (collé ou fichier `.txt`/`.md`), import/export ZIP.
-- **Assistant de création** (`/wizard`) : cadrage (plateforme, format/durée, style, animations, voix, sous-titres, musique, estimations de coût/temps) → scénario → storyboard → génération voix/images/bande son → rendu, avec confirmation obligatoire avant chaque génération lourde.
+- **Assistant de création** (`/wizard`) : cadrage (plateforme, format/durée, style, animations, voix locale hors ligne par défaut ou cloud en secours, sous-titres, musique, estimations de coût/temps — 0 € pour le TTS local) → scénario → storyboard → génération voix/images/bande son → rendu, avec confirmation obligatoire avant chaque génération lourde.
 - **Moteur narratif** : bible projet (personnages, lieux, ton, époque, palette, style), découpage LLM en épisodes/scènes/lignes, édition manuelle, storyboard `ceil(durée / 3,6 s)` avec mapping scène → image → durée, prompts cohérents et regénération ciblée.
-- **Production média** : voix off ligne par ligne avec cache/reprise/timings, génération d’images par lots de 3 avec cache et retries, bibliothèque locale (favoris, aperçu, remplacement, suppression sûre), bande son (nappe synthétique ou musique importée, ducking, loudnorm -16 LUFS), planches contact et revue visuelle.
+- **Production média** : voix off ligne par ligne avec cache/reprise/timings — **TTS local Piper hors ligne** (voix FR téléchargeables à la demande dans Réglages → Voix, vérifiées SHA-256, sans clé API) et fournisseurs cloud en secours —, **lexique de prononciation par projet** (réécritures orthographiques / IPA appliquées au moteur seul, aperçu par ligne, import/export JSON, regénération ciblée), génération d’images par lots de 3 avec cache et retries, bibliothèque locale (favoris, aperçu, remplacement, suppression sûre), bande son (nappe synthétique ou musique importée, ducking, loudnorm -16 LUFS), planches contact et revue visuelle.
 - **Sous-titres ASS** : style par projet (police, taille, contour, couleurs, marges), safe zones par plateforme, découpage automatique, templates base / surlignage / kinétique, overlays titre/CTA.
-- **Storyboard & rendu** (`/storyboard`, `/studio`) : édition visuelle des plans avec vignettes, narration/sous-titres par plan, aperçu audio par ligne, aperçu vidéo ffmpeg, regénération/remplacement d’images, transitions/animations, file de jobs avec progression, logs, annulation et reprise.
+- **Studio & rendu** (`/studio`, écran unique de production) : bible, médias, scénario, édition visuelle des plans avec vignettes, narration/sous-titres par plan, aperçu audio par ligne, aperçu vidéo ffmpeg, regénération/remplacement d’images, transitions/animations, bande son, file de jobs avec progression, logs, annulation effective (arrêt du process ffmpeg et suppression du fichier partiel) et reprise.
 - **Exports plateformes** : TikTok, YouTube Shorts, Instagram Reels et Facebook Reels en 1080×1920, 30 fps, H.264/AAC 48 kHz, ~8 Mb/s, `faststart`, 30–90 s ; variantes multiples par épisode.
 - **QA automatique** : ffprobe (dimensions, fps, codecs, bitrate, faststart, durée), 3 frames clés, détection de plans noirs, images figées et silences, safe zones, durées de plans, marqueurs de revue ; erreurs bloquantes et avertissements dans l’UI.
-- **Réglages complets** (`/settings`) : fournisseurs IA et clés masquées, styles, voix, plateformes/animations, langue et thème, diagnostics ffmpeg/ffprobe + espace disque/permissions, échantillons chat/image/TTS avec aperçu, notifications système, mises à jour manuelles.
+- **Réglages complets** (`/settings`) : fournisseurs IA et clés masquées, styles, voix locales téléchargeables (Piper, progression/annulation/reprise) et profils cloud, plateformes/animations, langue et thème, diagnostics ffmpeg/ffprobe + espace disque/permissions, échantillons chat/image/TTS avec aperçu, notifications système, mises à jour manuelles, page À propos/Licences.
 - **Desktop** : instance unique, dialogues natifs (texte, média, musique, ZIP, binaires), notifications système, mises à jour signées **manuelles uniquement**, encodage H.264 matériel sondé avec repli logiciel.
 
 ## État du projet
+
+Vue d'ensemble datée (2026-12-15). **Source de vérité** : [docs/ROADMAP.md](docs/ROADMAP.md) pour le statut des phases/tâches et [A_FAIRE.md](A_FAIRE.md) pour les vérifications manuelles et actions propriétaire restantes.
 
 - **Phase 0 — Cadrage & architecture** : terminée.
 - **Phase 1 — Fondations Tauri** : terminée (stockage SQLite + fichiers, IPC typé, file de jobs persistante, sidecars ffmpeg).
@@ -28,9 +30,10 @@ Les projets, médias et réglages restent sur la machine (SQLite + fichiers dans
 - **Phase 4 — Production média** : terminée.
 - **Phase 5 — Montage & plateformes** : terminée.
 - **Phase 6 — UI de production** : terminée (dashboard, assistant, storyboard/rendu, réglages complets).
-- **Plugins desktop** : instance unique, dialogues natifs, notifications, mises à jour manuelles signées.
+- **Plugins desktop** : instance unique, dialogues natifs, notifications, mises à jour manuelles signées, icônes multi-plateformes (logo huppe).
 - **Qualité de rendu** : QA étendue et encodeurs H.264 matériels avec fallback.
-- **Phase 7** : CI push/PR (`.github/workflows/ci.yml`), tests frontend (`bun test`), sidecars ffmpeg/ffprobe téléchargés dans le workflow release, documentation utilisateur ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)), licences ([docs/LICENSES.md](docs/LICENSES.md)) et audit sécurité ([docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)) ; checklist manuelle de release/OS réels dans [A_FAIRE.md](A_FAIRE.md).
+- **Phase 7 — terminée** (2026-12-15) : CI push/PR (`.github/workflows/ci.yml`), veille dépendances hebdomadaire (`.github/workflows/deps.yml`), tests frontend (`bun test`, 18 tests hooks/composants), golden render déterministe bloquant sans ffmpeg, documentation réconciliée, licence MIT et inventaire tiers ([docs/LICENSES.md](docs/LICENSES.md)), audit sécurité ([docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)).
+- **v1.5** (2026-12-15) : TTS local Piper hors ligne + téléchargement des voix, lexique de prononciation, annulation effective des rendus, suppression du code mort et fusion storyboard → `/studio`, logo/icônes, scripts de rotation de clé ; seule la validation E2E desktop avec vraies clés reste à faire avec le propriétaire ([A_FAIRE.md](A_FAIRE.md), STO-34).
 
 Documentation :
 
@@ -116,7 +119,9 @@ Le projet utilise une API **compatible OpenAI** avec deux profils seedés, dans 
 ## Documentation
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — guide utilisateur, dépannage, presets plateformes, modèle de données.
-- [docs/LICENSES.md](docs/LICENSES.md) — licences des sidecars ffmpeg/ffprobe, voix et polices.
+- [docs/LICENSES.md](docs/LICENSES.md) — licence MIT, sidecars Piper/ffmpeg, voix CC-BY/CC0 et dépendances.
+- [docs/TTS_OFFLINE.md](docs/TTS_OFFLINE.md) — benchmark et choix du TTS local (Piper siwis), prononciation.
+- [docs/LOGO.md](docs/LOGO.md) — pipeline du logo et des icônes.
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — audit sécurité et risques résiduels.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/IPC.md](docs/IPC.md) — architecture et contrat IPC.
 
@@ -124,12 +129,14 @@ Le projet utilise une API **compatible OpenAI** avec deux profils seedés, dans 
 
 ```
 src/                         Front Astro + React (pages, composants, hooks)
-├── pages/                   index, wizard, storyboard, studio, settings
+├── pages/                   index, wizard, studio, settings
 ├── components/              dashboard projets, assistant, studio, réglages, job queue, aperçus
 ├── hooks/                   état et actions (projets, scénario, storyboard, jobs, rendu, voix…)
 └── lib/ipc/                 Types et services Tauri typés (via trackedInvoke)
 src-tauri/
-├── migrations/              0001_init … 0006_phase6 (SQLite versionné)
+├── migrations/              0001_init … 0007_phase7 (SQLite versionné)
+    ├── local_tts.rs         TTS local Piper : catalogue/hash/téléchargement des voix, synthèse WAV
+    ├── pronunciation.rs     Lexique de prononciation par projet (orthographique / IPA)
 └── src/
     ├── lib.rs               Démarrage Tauri, plugins, état applicatif, commandes IPC
     ├── db.rs                SQLite + migrations versionnées
@@ -142,7 +149,7 @@ src-tauri/
     ├── presets.rs           Styles, lieux, profils de voix et catalogue TTS
     ├── prompts.rs           Constructeur de prompt cohérent (style + personnages + lieux)
     ├── images.rs            Génération d'images multi-adaptateurs, cache, retries, concurrence 3
-    ├── tts.rs               Synthèse vocale /audio/speech, cache par hash, durée ffprobe
+    ├── tts.rs               Synthèse vocale : provider local Piper et cloud /audio/speech, cache, durée ffprobe
     ├── script.rs            Découpage LLM, édition épisodes/scènes/lignes
     ├── storyboard.rs        Plans, prompts, regénération d'images, focus 9:16
     ├── voice.rs             Voix off canonique par ligne + timings
@@ -162,12 +169,11 @@ scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 - Écrans :
   - `/` : dashboard projets.
   - `/wizard` : assistant de création.
-  - `/storyboard` : storyboard, lignes/sous-titres, aperçus et file de rendu.
-  - `/studio` : atelier complet (bible, médias, scénario, voix, storyboard, animations, sous-titres, bande son, rendu).
+  - `/studio` : atelier unique de production (bible, médias, scénario, voix + lexique, storyboard, animations, sous-titres, bande son, rendu/file de jobs).
   - `/settings` : fournisseurs, styles, voix, préférences, diagnostics, échantillons, notifications, mises à jour.
 - Instance unique : une seconde ouverture réactive la fenêtre existante.
 - Mises à jour signées : paire de clés stockée hors dépôt dans `~/.tauri/story-creator.key` et `~/.tauri/story-creator.key.pub` (génération : `bunx tauri signer generate -w ~/.tauri/story-creator.key --ci`) ; clé publique dans `plugins.updater.pubkey`, clé privée dans le secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (ne jamais la committer). En local : `TAURI_SIGNING_PRIVATE_KEY_PATH=~/.tauri/story-creator.key`. Le workflow release publie les artefacts `.sig` et `latest.json` ; l’application ne vérifie une mise à jour que depuis **Réglages → Mises à jour**.
-- DebugPanel (dev, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets.
+- DebugPanel (dev uniquement, `src/dev/debug-panel.tsx` chargé par import dynamique, `Ctrl/Cmd + D`) : appels IPC et événements runtime, avec redaction des secrets ; absent du bundle de production.
 
 ## Tests et vérifications
 
@@ -183,8 +189,8 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --lock
 cargo audit --file src-tauri/Cargo.lock
 ```
 
-- Suite frontend : **5 tests** `bun test` (formatage, redaction des secrets dans DebugPanel, messages d'erreur IPC).
-- Suite Rust : **64 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, scénario, storyboard, voix, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, rendu 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
+- Suite frontend : **18 tests** `bun test` (formatage, redaction des secrets, messages d'erreur IPC, hooks IPC `useProjects`/`useScriptEditor`/`useStoryboard`/`useJobs`/`useRender`, parcours wizard/storyboard/fournisseurs avec happy-dom + Testing Library).
+- Suite Rust : **72 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs/annulation effective, binaires, providers/fallback/genai, presets/prompts, TTS cloud et **local Piper factice**, lexique de prononciation, téléchargement/reprise/hash des voix, images, bible, scénario, storyboard, voix off cache/reprise, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, **golden render** + 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
 - Smoke tests réels optionnels :
 
   ```bash
@@ -204,6 +210,7 @@ cargo audit --file src-tauri/Cargo.lock
 
 - CSP stricte, `withGlobalTauri: false`, capabilities minimales, validation centralisée des chemins/URLs/archives, protection SSRF/DNS, dialogues et notifications encapsulés côté Rust. `tauri-plugin-mcp-bridge` est enregistré uniquement en debug (`127.0.0.1:9223`) pour l'automatisation de test ; rapport détaillé dans [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
 - Pas de STT/Whisper embarqué : les timings de sous-titres viennent des lignes TTS.
-- L’annulation d’un job de rendu est coopérative et n’interrompt pas un processus ffmpeg déjà lancé.
+- TTS hors ligne : Piper (sidecar GPL) + voix FR CC-BY/CC0 téléchargées à la demande ; le binaire `piper` doit être installé ou configuré (`piper_path` / `STORY_CREATOR_PIPER_PATH`).
+- L’annulation d’un job de rendu arrête désormais le processus ffmpeg (SIGTERM puis SIGKILL) et supprime le MP4 partiel ; les autres jobs restent coopératifs.
 - La détection de filigrane QA s’appuie sur les marqueurs de revue visuelle, pas sur de la vision par ordinateur.
 - La résolution DNS est contrôlée avant requête mais reqwest résout à nouveau (risque résiduel de rebinding DNS).

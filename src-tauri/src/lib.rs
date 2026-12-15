@@ -7,11 +7,13 @@ mod error;
 mod images;
 mod jobs;
 mod library;
+mod local_tts;
 mod models;
 mod platform;
 mod presets;
 mod production;
 mod prompts;
+mod pronunciation;
 mod providers;
 mod qa;
 mod render;
@@ -41,10 +43,6 @@ use crate::storage::StoragePaths;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::<R>::new("external-navigation")
         .on_navigation(|webview, url| {
@@ -128,11 +126,11 @@ pub fn run() {
                 paths,
                 jobs,
                 http,
+                downloads: Arc::new(Mutex::new(std::collections::HashMap::new())),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
             commands::projects::projects_list,
             commands::projects::projects_overview,
             commands::projects::project_get,
@@ -148,6 +146,7 @@ pub fn run() {
             commands::security::open_external_url,
             commands::dialog::dialog_pick_file,
             commands::dialog::dialog_pick_text_file,
+            commands::dialog::dialog_pick_lexicon_file,
             commands::dialog::dialog_save_file,
             commands::notifications::notification_permission,
             commands::notifications::notification_request_permission,
@@ -225,8 +224,22 @@ pub fn run() {
             commands::library::media_preview,
             commands::library::media_replace_shot_image,
             commands::library::media_replace_scene_image,
+            commands::local_tts::local_tts_list_voices,
+            commands::local_tts::local_tts_download_voice,
+            commands::local_tts::local_tts_cancel_download,
+            commands::local_tts::local_tts_delete_voice,
             commands::voice::voice_get_timings,
             commands::voice::voice_generate_episode,
+            commands::voice::voice_regenerate_line,
+            commands::pronunciation::pronunciation_rules_list,
+            commands::pronunciation::pronunciation_rule_save,
+            commands::pronunciation::pronunciation_rule_delete,
+            commands::pronunciation::pronunciation_rules_seed,
+            commands::pronunciation::pronunciation_preview,
+            commands::pronunciation::pronunciation_synthesize_preview,
+            commands::pronunciation::pronunciation_lexicon_export,
+            commands::pronunciation::pronunciation_lexicon_export_file,
+            commands::pronunciation::pronunciation_lexicon_import,
             commands::production::storyboard_generate_episode_images,
             commands::review::review_update_shot,
             commands::review::review_generate_contact_sheet,

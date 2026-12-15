@@ -11,6 +11,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (4, include_str!("../migrations/0004_phase4.sql")),
     (5, include_str!("../migrations/0005_phase5.sql")),
     (6, include_str!("../migrations/0006_phase6.sql")),
+    (7, include_str!("../migrations/0007_phase7.sql")),
 ];
 
 pub fn open_database(path: &Path) -> ApiResult<Connection> {
@@ -68,16 +69,16 @@ mod tests {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("test.db");
         let mut connection = open_database(&db_path).unwrap();
-        assert_eq!(schema_version(&connection).unwrap(), 6);
+        assert_eq!(schema_version(&connection).unwrap(), 7);
 
         let table_count: i64 = connection
             .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('projects','episodes','scenes','lines','characters','locations','storyboard_shots','soundtracks','style_presets','platform_presets','subtitle_styles','animation_presets','voice_profiles','provider_configs','assets','jobs','job_logs','settings')",
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('projects','episodes','scenes','lines','characters','locations','storyboard_shots','soundtracks','style_presets','platform_presets','subtitle_styles','animation_presets','voice_profiles','provider_configs','assets','jobs','job_logs','settings','pronunciation_rules')",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(table_count, 18);
+        assert_eq!(table_count, 19);
 
         let providers: i64 = connection
             .query_row("SELECT count(*) FROM provider_configs", [], |row| {
@@ -87,7 +88,7 @@ mod tests {
         assert!(providers >= 2);
 
         apply_migrations(&mut connection).unwrap();
-        assert_eq!(schema_version(&connection).unwrap(), 6);
+        assert_eq!(schema_version(&connection).unwrap(), 7);
     }
 
     #[test]

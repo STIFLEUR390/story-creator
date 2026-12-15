@@ -32,3 +32,19 @@ pub async fn voice_generate_episode(
     let client = state.http.clone();
     voice::generate_episode_voice(db, &paths, &client, &episode_id, input).await
 }
+
+#[tauri::command]
+pub async fn voice_regenerate_line(
+    episode_id: String,
+    line_id: String,
+    input: VoiceGenerateInput,
+    state: State<'_, AppState>,
+) -> ApiResult<VoiceGenerationResult> {
+    let db = std::sync::Arc::clone(&state.db);
+    let paths = state.paths.clone();
+    let client = state.http.clone();
+    let mut input = input;
+    input.line_ids = Some(vec![line_id]);
+    input.force = Some(true);
+    voice::generate_episode_voice(db, &paths, &client, &episode_id, input).await
+}

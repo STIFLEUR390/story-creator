@@ -253,6 +253,7 @@ function ProviderEditor({
             >
               <option value="openai-compatible">OpenAI compatible</option>
               <option value="openrouter">OpenRouter (/images)</option>
+              <option value="local-piper">Local Piper (hors ligne)</option>
             </select>
           </div>
           <div className="space-y-1.5">
@@ -522,6 +523,7 @@ function AddProviderForm({
             >
               <option value="openai-compatible">OpenAI compatible</option>
               <option value="openrouter">OpenRouter (/images)</option>
+              <option value="local-piper">Local Piper (hors ligne)</option>
             </select>
           </div>
           <div className="space-y-1.5">

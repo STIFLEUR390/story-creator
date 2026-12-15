@@ -23,6 +23,7 @@ pub async fn dialog_pick_file(purpose: String, app: AppHandle) -> ApiResult<Opti
             .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif"])
             .add_filter("Audio", &["wav", "mp3", "ogg", "flac", "m4a", "aac"]),
         "archive" => dialog.add_filter("Archives de projet", &["zip"]),
+        "json" => dialog.add_filter("Lexique JSON", &["json"]),
         "executable" => {
             #[cfg(windows)]
             {
@@ -55,6 +56,33 @@ pub async fn dialog_pick_text_file(app: AppHandle) -> ApiResult<Option<TextFileS
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("source.txt")
+        .to_string();
+    Ok(Some(TextFileSelection {
+        path,
+        name,
+        content,
+    }))
+}
+
+#[tauri::command]
+pub async fn dialog_pick_lexicon_file(app: AppHandle) -> ApiResult<Option<TextFileSelection>> {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("Lexique JSON", &["json"])
+        .blocking_pick_file()
+        .and_then(path_string)
+    else {
+        return Ok(None);
+    };
+    let path_buf = std::path::PathBuf::from(&path);
+    let bytes = security::read_file_limited(&path_buf, 500_000)?;
+    let content = String::from_utf8(bytes)
+        .map_err(|_| ApiError::validation("Le lexique doit être encodé en UTF-8"))?;
+    let name = path_buf
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("lexique.json")
         .to_string();
     Ok(Some(TextFileSelection {
         path,
@@ -99,15 +127,16 @@ pub async fn dialog_save_file(
     app: AppHandle,
 ) -> ApiResult<Option<String>> {
     let purpose = purpose.trim().to_lowercase();
-    let extension = match purpose.as_str() {
-        "archive" => "zip",
+    let (extension, label) = match purpose.as_str() {
+        "archive" => ("zip", "Archive de projet"),
+        "json" => ("json", "Lexique JSON"),
         _ => return Err(ApiError::validation("Type d'export demandé inconnu")),
     };
     let file_name = sanitize_default_name(default_name, extension);
     let selected = app
         .dialog()
         .file()
-        .add_filter("Archive de projet", &[extension])
+        .add_filter(label, &[extension])
         .set_file_name(file_name)
         .blocking_save_file()
         .and_then(path_string);

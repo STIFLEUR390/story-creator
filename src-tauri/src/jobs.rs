@@ -192,6 +192,24 @@ impl JobContext {
         }
     }
 
+    #[cfg(test)]
+    pub fn test_instance() -> Self {
+        Self {
+            job_id: "test-job".to_string(),
+            payload: Value::Null,
+            db: Arc::new(Mutex::new(
+                Connection::open_in_memory().expect("in-memory database"),
+            )),
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            emitter: Arc::new(|_, _| {}),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn request_cancel(&self) {
+        self.cancel_flag.store(true, Ordering::SeqCst);
+    }
+
     pub fn log(&self, level: &str, message: &str) {
         let log = {
             let Ok(connection) = self.db.lock() else {

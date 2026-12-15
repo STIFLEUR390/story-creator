@@ -13,6 +13,7 @@ use crate::models::{
     VoiceLineOutcome,
 };
 use crate::presets;
+use crate::pronunciation;
 use crate::script::estimate_duration_ms;
 use crate::storage::{self, StoragePaths};
 use crate::tts;
@@ -27,6 +28,7 @@ pub fn canonical_voice_relative(episode_number: i64, line_position: i64) -> Stri
 
 fn line_signature(
     text: &str,
+    synthesized_text: &str,
     profile: &crate::models::VoiceProfile,
     provider_override: Option<&str>,
     model_override: Option<&str>,
@@ -34,6 +36,7 @@ fn line_signature(
     let mut hasher = Sha256::new();
     for part in [
         text,
+        synthesized_text,
         profile.id.as_str(),
         profile.provider_id.as_deref().unwrap_or(""),
         profile.model.as_deref().unwrap_or(""),
@@ -115,7 +118,17 @@ pub async fn generate_episode_voice(
     episode_id: &str,
     input: VoiceGenerateInput,
 ) -> ApiResult<VoiceGenerationResult> {
-    let (project_id, episode_number, profile, provider_override, model_override, force, lines) = {
+    let (
+        project_id,
+        episode_number,
+        profile,
+        provider_override,
+        model_override,
+        force,
+        lines,
+        rules,
+        allow_ipa,
+    ) = {
         let connection = db
             .lock()
             .map_err(|_| ApiError::internal("Database lock poisoned"))?;
@@ -182,6 +195,37 @@ pub async fn generate_episode_voice(
                 "L'épisode ne contient aucune ligne à synthétiser",
             ));
         }
+        let line_filter = input
+            .line_ids
+            .as_ref()
+            .map(|ids| {
+                ids.iter()
+                    .map(|id| id.trim().to_string())
+                    .filter(|id| !id.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|ids| !ids.is_empty());
+        let lines = match line_filter {
+            Some(ids) => lines
+                .into_iter()
+                .filter(|(line_id, _, _, _, _)| ids.contains(line_id))
+                .collect::<Vec<_>>(),
+            None => lines,
+        };
+        if lines.is_empty() {
+            return Err(ApiError::validation(
+                "Aucune ligne sélectionnée à synthétiser",
+            ));
+        }
+        let rules = pronunciation::list_rules(&connection, &project_id).unwrap_or_default();
+        let preferred_provider = provider_override
+            .clone()
+            .or_else(|| profile.provider_id.clone());
+        let allow_ipa = pronunciation::allows_ipa(&connection, preferred_provider.as_deref())
+            && profile
+                .voice
+                .as_deref()
+                .is_some_and(|voice| crate::local_tts::voice_installed(paths, voice));
         (
             project_id,
             number,
@@ -190,6 +234,8 @@ pub async fn generate_episode_voice(
             model_override,
             input.force.unwrap_or(false),
             lines,
+            rules,
+            allow_ipa,
         )
     };
 
@@ -199,8 +245,11 @@ pub async fn generate_episode_voice(
     let mut failed = 0usize;
 
     for (line_id, position, text, line_duration, audio_asset_id) in lines {
+        let (synthesized_text, applied_rules) =
+            pronunciation::apply_rules(&text, &rules, allow_ipa);
         let signature = line_signature(
             &text,
+            &synthesized_text,
             &profile,
             provider_override.as_deref(),
             model_override.as_deref(),
@@ -282,7 +331,7 @@ pub async fn generate_episode_voice(
                 provider_id: provider_override.clone(),
                 voice_profile_id: Some(profile.id.clone()),
                 model: model_override.clone(),
-                text: text.clone(),
+                text: synthesized_text.clone(),
                 response_format: Some("wav".into()),
                 ..Default::default()
             },
@@ -323,6 +372,9 @@ pub async fn generate_episode_voice(
             "lineHash": signature,
             "voiceProfileId": profile.id,
             "cacheKey": result.cache_key,
+            "sourceText": text,
+            "synthesizedText": synthesized_text,
+            "lexiconApplied": applied_rules,
         })
         .to_string();
         {
@@ -711,6 +763,79 @@ mod tests {
         assert_eq!(
             server.count.load(Ordering::SeqCst),
             requests_after_first + 2
+        );
+
+        // Adding a pronunciation rule changes the synthesized text hash: only the
+        // matching line is regenerated, while the stored/subtitle text is untouched.
+        {
+            let connection = db.lock().unwrap();
+            crate::pronunciation::save_rule(
+                &connection,
+                &project.id,
+                crate::models::PronunciationRuleInput {
+                    id: None,
+                    source: "Awa".into(),
+                    replacement: "Awaa".into(),
+                    mode: Some("orthographic".into()),
+                },
+            )
+            .unwrap();
+        }
+        let fifth = generate_episode_voice(
+            Arc::clone(&db),
+            &paths,
+            &client,
+            "ep-1",
+            VoiceGenerateInput::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fifth.generated, 1);
+        assert_eq!(fifth.skipped, 1);
+        assert_eq!(
+            server.count.load(Ordering::SeqCst),
+            requests_after_first + 3
+        );
+        {
+            let connection = db.lock().unwrap();
+            let text: String = connection
+                .query_row("SELECT text FROM lines WHERE id = 'li-1'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(text, "Awa marche vers le fleuve.");
+            let metadata: String = connection
+                .query_row(
+                    "SELECT a.metadata_json FROM assets a JOIN lines l ON l.audio_asset_id = a.id WHERE l.id = 'li-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let metadata: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+            assert_eq!(metadata["sourceText"], "Awa marche vers le fleuve.");
+            assert_eq!(metadata["synthesizedText"], "Awaa marche vers le fleuve.");
+        }
+
+        // Targeted regeneration only processes the requested line.
+        let sixth = generate_episode_voice(
+            Arc::clone(&db),
+            &paths,
+            &client,
+            "ep-1",
+            VoiceGenerateInput {
+                line_ids: Some(vec!["li-2".into()]),
+                force: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(sixth.total, 1);
+        assert_eq!(sixth.generated, 1);
+        assert_eq!(sixth.items[0].line_id, "li-2");
+        assert_eq!(
+            server.count.load(Ordering::SeqCst),
+            requests_after_first + 4
         );
         unsafe {
             std::env::remove_var(&var);

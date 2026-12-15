@@ -1,34 +1,64 @@
-# Licences des composants tiers
+# Licences et composants tiers
 
-Ce document recense les composants tiers embarqués ou téléchargés par Story Creator. Il ne constitue pas un avis juridique : vérifier les licences à jour auprès des sources indiquées avant toute redistribution.
+Date : 2026-12-15. Ce document est un inventaire technique, pas un avis juridique : vérifier les licences à jour auprès des sources avant toute distribution.
 
-## Binaires ffmpeg / ffprobe (sidecars)
+## Licence de l'application
 
-Les binaires ne sont pas versionnés dans le dépôt : `bun run fetch:ffmpeg` les télécharge dans `src-tauri/binaries/` (ignoré par Git), puis ils sont empaquetés comme sidecars Tauri.
+Story Creator est distribué sous licence **MIT** (voir [`LICENSE`](../LICENSE)). Les composants tiers restent sous leurs licences respectives ; les obligations ci-dessous s'appliquent dès qu'un binaire est distribué.
 
-| Plateforme | Source | Version | Licence / obligations |
+## Décisions de conformité (STO-46)
+
+- **Application** : MIT (open source).
+- **Moteur TTS local** : binaire `piper` officiel 1.8.0 (OHF-Voice/piper1-gpl) **GPL-3.0-or-later** + phonémiseur espeak-ng **GPL-3.0**, lancé en **processus séparé** (sidecar) : acceptable en agrégation avec l'application MIT à condition de fournir la licence, les notices et le code source correspondant du binaire (ou une offre écrite de fourniture). Le modèle et les voix ne sont **pas** embarqués dans l'installeur : ils sont téléchargés à la demande dans les données de l'application. Plan B sans GPL : `sherpa-onnx` (Apache-2.0) + Kokoro-82M (Apache-2.0) / voix CC-BY.
+- **Sidecars ffmpeg/ffprobe** : builds **GPL** (BtbN GPLv3 pour Linux/Windows, eugeneware/ffmpeg-static GPL pour macOS), processus séparés lancés avec des arguments contrôlés. Si distribués : joindre la licence GPLv3, l'offre de source amont et les notices ; alternative non-GPL possible via build `libopenh264` (BSD) ou licence commerciale H.264, et tenir compte des brevets H.264 selon la juridiction.
+- **Voix Piper téléchargeables (catalogue `local_tts.rs`)** :
+  - `fr_FR-siwis-medium` : **CC-BY 4.0** (SIWIS, Université d'Édimbourg ; attribution affichée dans Réglages → Voix et ci-dessous).
+  - `fr_FR-mls-medium` : **CC-BY 4.0** (MLS ; attribution affichée).
+  - `fr_FR-gilles-low` : **CC0**.
+  - Exclues du catalogue : `fr_FR-tom-medium` (**AGPLv3**) et `fr_FR-upmc-medium` (CC BY-SA 4.0, non proposée par défaut).
+- **Kokoro / Supertonic (plan B non embarqué)** : Kokoro-82M Apache-2.0, voix `ff_siwis` CC-BY 4.0 ; Supertonic 3 modèle OpenRAIL-M (restrictions d'usage) et dépôt archivé → ne pas embarquer.
+- **Voix cloud** : aucun modèle embarqué ; l'utilisateur configure ses fournisseurs (FreeLLMAPI, OpenRouter, OpenAI-compatible) et reste soumis à leurs conditions.
+
+### Attribution CC-BY 4.0 (voix SIWIS)
+
+> Voix française SIWIS (Speech Interaction with Wikipedia and Siri), Université d'Édimbourg, licence Creative Commons Attribution 4.0 International (CC-BY 4.0), https://datashare.is.ed.ac.uk/handle/10283/2353 — utilisée via le modèle Piper `fr_FR-siwis-medium`.
+
+## Inventaire des composants distribués
+
+### Binaires / sidecars
+
+| Composant | Source | Licence |
+| --- | --- | --- |
+| `piper` (sidecar TTS local, non embarqué dans l'installeur) | OHF-Voice/piper1-gpl 1.8.0 | GPL-3.0-or-later (espeak-ng GPL-3.0) |
+| `ffmpeg`/`ffprobe` Linux/Windows | BtbN/FFmpeg-Builds `ffmpeg-n9.1-latest-*-gpl-9.1` | GPLv3 (inclut libx264/libx265 GPL) |
+| `ffmpeg`/`ffprobe` macOS | eugeneware/ffmpeg-static b6.1.1 | GPL (build statique, libx264) |
+
+### Modèles et voix téléchargés à la demande
+
+| Modèle | Licence | Taille | URL / SHA-256 (voir `src-tauri/src/local_tts.rs`) |
 | --- | --- | --- | --- |
-| Linux / Windows | [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) (`ffmpeg-n9.1-latest-{linux,win}64-gpl-9.1`) | FFmpeg 9.1 (build GPL) | Build GPLv3 (active `--enable-gpl`, inclut `libx264`/`libx265` GPL). Redistribution du binaire : fournir/indiquer le code source correspondant et les termes GPLv3. |
-| macOS arm64 / x64 | [eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1) (`ffmpeg-darwin-*.gz`, `ffprobe-darwin-*.gz`) | FFmpeg 6.1.1 (build statique GPL) | Build GPL (inclut `libx264`). Conserver la licence et l'offre de source du projet amont ; voir `LICENSE`/`README` de la release `b6.1.1`. |
+| `fr_FR-siwis-medium` | CC-BY 4.0 | 63 221 984 o + config 6 369 o | HuggingFace `rhasspy/piper-voices`, hash vérifié |
+| `fr_FR-mls-medium` | CC-BY 4.0 | 76 733 750 o + config 7 036 o | HuggingFace `rhasspy/piper-voices`, hash vérifié |
+| `fr_FR-gilles-low` | CC0 | 63 104 526 o + config 4 158 o | HuggingFace `rhasspy/piper-voices`, hash vérifié |
 
-- Les builds GPL impliquent des obligations de redistribution (notice de licence, accès au code source correspondant) dès que l'application est distribuée avec les binaires. Si une distribution non-GPL est nécessaire, remplacer les sidecars par un build avec `libopenh264` (BSD) ou une licence commerciale H.264 et adapter `fetch-ffmpeg.mjs`.
-- H.264 : selon les juridictions, l'utilisation/distribution d'un encodeur H.264 peut impliquer des redevances de brevets (MPEG LA / Access Advance) ; ce point n'est pas couvert par les licences logicielles ci-dessus.
+### Dépendances Rust directes (`src-tauri/Cargo.toml`)
 
-## Voix et modèles IA
+| Crate | Licence |
+| --- | --- |
+| tauri, tauri-build, tauri-plugin-dialog, tauri-plugin-log, tauri-plugin-notification, tauri-plugin-opener, tauri-plugin-single-instance, tauri-plugin-updater | Apache-2.0 OR MIT |
+| tauri-plugin-mcp-bridge (dev uniquement enregistré, compilé) | MIT |
+| serde, serde_json, tokio, uuid, zip, rusqlite, log, futures, chrono, base64, sha2, reqwest, keyring, genai, tempfile (dev) | MIT / Apache-2.0 (rusqlite, tokio, zip : MIT) |
 
-- Aucun modèle de voix (Piper ou autre) n'est embarqué au MVP. La synthèse est réalisée par les fournisseurs configurés par l'utilisateur (OpenRouter, FreeLLMAPI, OpenAI-compatible : ElevenLabs, Gemini TTS, Azure MAI-Voice, Kokoro, Voxtral, etc.).
-- Les conditions d'utilisation des voix, la propriété des contenus générés et les restrictions commerciales relèvent du contrat de chaque fournisseur et des licences des modèles sous-jacents.
-- Les prompts/images générés dépendent des modèles choisis par l'utilisateur ; vérifier leurs licences respectives.
+### Dépendances JS directes (`package.json`)
 
-## Polices
+| Paquet | Licence |
+| --- | --- |
+| astro, react, react-dom, @astrojs/react, @base-ui/react, @dnd-kit/*, tailwindcss, @tailwindcss/vite, lucide-react (ISC), zod, cn, class-variance-authority (Apache-2.0), shadcn, tw-animate-css, sonner/next-themes (retirés), @tauri-apps/api & CLI (Apache-2.0 OR MIT), @tauri-apps/plugin-log, @tauri-apps/plugin-opener | MIT / Apache-2.0 / ISC |
+| @fontsource-variable/inter | OFL-1.1 |
+| Outils de développement : typescript (Apache-2.0), eslint, prettier, @testing-library/react, @happy-dom/global-registrator, @types/*, globals, typescript-eslint, plugins eslint/prettier | MIT / Apache-2.0 |
 
-- Aucune police n'est embarquée dans l'application. Les sous-titres ASS référencent des polices détectées sur le système (ex. DejaVu Sans fournie par la distribution Linux). L'utilisateur doit disposer des droits d'utilisation et d'incorporation des polices qu'il sélectionne.
-- Les polices utilisées lors d'un rendu restent la responsabilité de l'utilisateur final.
+Les notices complètes de toutes les dépendances transitives peuvent être générées avant release avec `cargo license` (Rust) et `bun pm ls` + lecture des `node_modules/*/package.json` (JS). Une page **Réglages → Licences** dans l'application rappelle ces licences et attributions.
 
-## Dépendances logicielles
+### Polices
 
-- Frontend : Astro, React, Tauri API, Tailwind CSS, shadcn/ui, lucide-react, dnd-kit, zod, etc. (voir `bun.lock`).
-- Backend Rust : Tauri 2, rusqlite, zip, reqwest, genai, keyring, tokio, etc. (voir `src-tauri/Cargo.lock`).
-- `tauri-plugin-mcp-bridge` est utilisé uniquement en build de développement pour le contrôle par l'agent MCP ; il reste compilé dans le binaire mais n'est enregistré qu'en `debug_assertions` (voir [SECURITY_AUDIT.md](SECURITY_AUDIT.md)).
-
-Chaque dépendance conserve sa licence ; utiliser les outils d'inventaire (`cargo license`, `bun pm ls`) avant une distribution binaire.
+Les sous-titres ASS référencent les polices système (ex. DejaVu Sans). L'application n'embarque que la police d'interface Inter (OFL-1.1 via `@fontsource-variable/inter`) ; l'utilisateur reste responsable des polices qu'il utilise dans ses rendus.

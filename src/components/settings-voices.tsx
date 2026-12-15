@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { CheckIcon } from "lucide-react"
 
+import { LocalVoices } from "@/components/local-voices"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -44,9 +45,8 @@ export function SettingsVoices() {
           Voix off françaises
         </h2>
         <p className="text-sm text-muted-foreground">
-          Presets TTS OpenAI-compatible (/audio/speech) et catalogue des voix
-          disponibles. Les presets sont éditables, les voix sont listées par
-          famille de modèles.
+          Voix locales Piper téléchargeables (priorité hors ligne, 0 €) et
+          presets TTS cloud OpenAI-compatible (/audio/speech) en secours.
         </p>
       </div>
       {error ? (
@@ -60,6 +60,7 @@ export function SettingsVoices() {
       {message ? (
         <p className="text-sm text-muted-foreground">{message}</p>
       ) : null}
+      <LocalVoices />
       {loading && !profiles.length ? (
         <p className="text-sm text-muted-foreground">Chargement…</p>
       ) : null}

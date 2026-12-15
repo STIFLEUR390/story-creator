@@ -181,14 +181,6 @@ function ProjectCard({
             <FolderOpenIcon />
             Ouvrir
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            render={<a href={`/storyboard?project=${project.id}`} />}
-          >
-            <FilmIcon />
-            Storyboard
-          </Button>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Button
@@ -401,7 +393,16 @@ export function ProjectDashboard() {
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-heading text-2xl font-semibold">Mes projets</h1>
+          <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
+            <img
+              src="/logo.png"
+              alt=""
+              width={32}
+              height={32}
+              className="size-8 rounded-lg"
+            />
+            Mes projets
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Gérez vos contes et créez des vidéos verticales de bout en bout.
           </p>
