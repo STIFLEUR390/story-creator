@@ -117,14 +117,19 @@ L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les co
 
 ### Réglages / binaires
 
-| Commande                       | Arguments                                               | Retour               | Notes                                                            |
-| ------------------------------ | ------------------------------------------------------- | -------------------- | ---------------------------------------------------------------- |
-| `settings_get`                 | `{ key }`                                               | `string \| null`     | Clé 1–100 car.                                                   |
-| `settings_set`                 | `{ key, value }`                                        | `void`               | Valeur ≤ 4096 car.                                               |
-| `settings_delete`              | `{ key }`                                               | `void`               | —                                                                |
-| `settings_binaries_diagnostic` | —                                                       | `BinariesDiagnostic` | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs.       |
-| `settings_set_binary_path`     | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic` | Vide/`null` efface ; chemin exécutable validé.                   |
-| `open_external_url`            | `{ url }`                                               | `void`               | Liens `http(s)`/`mailto`/`tel` uniquement, identifiants refusés. |
+| Commande                          | Arguments                                               | Retour                              | Notes                                                            |
+| --------------------------------- | ------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
+| `settings_get`                    | `{ key }`                                               | `string \| null`                    | Clé 1–100 car.                                                   |
+| `settings_set`                    | `{ key, value }`                                        | `void`                              | Valeur ≤ 4096 car.                                               |
+| `settings_delete`                 | `{ key }`                                               | `void`                              | —                                                                |
+| `settings_binaries_diagnostic`    | —                                                       | `BinariesDiagnostic`                | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs.       |
+| `settings_set_binary_path`        | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic`                | Vide/`null` efface ; chemin exécutable validé.                   |
+| `open_external_url`               | `{ url }`                                               | `void`                              | Liens `http(s)`/`mailto`/`tel` uniquement, identifiants refusés. |
+| `notification_permission`         | —                                                       | `"granted" \| "denied" \| "prompt"` | État de permission des notifications système.                    |
+| `notification_request_permission` | —                                                       | `"granted" \| "denied" \| "prompt"` | Demande l'autorisation système.                                  |
+| `notification_send`               | `{ title, body }`                                       | `void`                              | Notification native (titre ≤ 120, message ≤ 1000 car.).          |
+| `update_check`                    | —                                                       | `UpdateCheckResult`                 | Vérification manuelle uniquement (aucune auto).                  |
+| `update_install`                  | —                                                       | `void`                              | Télécharge, vérifie la signature, installe et redémarre.         |
 
 ## Commandes implémentées (Phase 2)
 
@@ -289,6 +294,7 @@ Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>
 - `src/lib/ipc/bible.ts`, `script.ts`, `storyboard.ts` : bible/personnages, scénario, storyboard.
 - `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
 - `src/lib/ipc/platform.ts`, `subtitles.ts`, `render.ts` : plateformes/animations, sous-titres, rendu/QA.
+- `src/lib/ipc/notifications.ts`, `updater.ts` : notifications système et mise à jour manuelle.
 - Hooks : `useProjects`, `useJobs`, `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
 
 ## Tests

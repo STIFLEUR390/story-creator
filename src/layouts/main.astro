@@ -1,6 +1,7 @@
 ---
 import "@/styles/global.css"
 import { ExternalLinkGuard } from "@/components/external-link-guard"
+import { JobNotifications } from "@/components/job-notifications"
 import { DebugPanel } from "@/components/debug-panel"
 ---
 
@@ -12,6 +13,11 @@ import { DebugPanel } from "@/components/debug-panel"
     <title>Astro App</title>
   </head>
   <body>
-    <main data-ui-scroll-container><ExternalLinkGuard client:load />{import.meta.env.DEV ? <DebugPanel client:load /> : null}<slot /></main>
+    <main data-ui-scroll-container>
+      <ExternalLinkGuard client:load />
+      <JobNotifications client:load />
+      {import.meta.env.DEV ? <DebugPanel client:load /> : null}
+      <slot />
+    </main>
   </body>
 </html>

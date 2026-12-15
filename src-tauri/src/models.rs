@@ -1182,3 +1182,13 @@ pub struct ImageBatchItem {
 pub struct ImageBatchResult {
     pub items: Vec<ImageBatchItem>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub available: bool,
+    pub current_version: String,
+    pub version: Option<String>,
+    pub date: Option<String>,
+    pub body: Option<String>,
+}

@@ -67,7 +67,18 @@ fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    builder
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -78,6 +89,8 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(external_navigation_plugin())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -122,6 +135,11 @@ pub fn run() {
             commands::projects::project_cleanup_orphans,
             commands::projects::project_set_provider,
             commands::security::open_external_url,
+            commands::notifications::notification_permission,
+            commands::notifications::notification_request_permission,
+            commands::notifications::notification_send,
+            commands::updater::update_check,
+            commands::updater::update_install,
             commands::jobs::jobs_list,
             commands::jobs::job_get,
             commands::jobs::job_logs,

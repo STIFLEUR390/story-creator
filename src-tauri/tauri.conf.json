@@ -61,6 +61,19 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAyQ0ZDMzE5MkE3N0E0MjgKUldRb3BIY3FHY1BQQXNhcld0TVpVYjhuODJTVDYvVmt4Zld2SXQrSlgrUldBVWhKeXpTc255a0sK",
+      "endpoints": [
+        "https://github.com/STIFLEUR390/story-creator/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

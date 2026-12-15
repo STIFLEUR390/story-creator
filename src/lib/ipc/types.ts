@@ -907,5 +907,15 @@ export type RenderInput = {
   includeSubtitles?: boolean | null
 }
 
+export type NotificationPermission = "granted" | "denied" | "prompt"
+
+export type UpdateCheckResult = {
+  available: boolean
+  currentVersion: string
+  version: string | null
+  date: string | null
+  body: string | null
+}
+
 export const JOB_UPDATED_EVENT = "job://updated"
 export const JOB_LOG_EVENT = "job://log"
