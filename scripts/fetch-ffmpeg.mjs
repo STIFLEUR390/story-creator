@@ -85,15 +85,7 @@ function extractTarXz(archive, dest) {
 }
 
 function extractZip(archive, dest) {
-  if (process.platform === "win32") {
-    run("powershell", [
-      "-NoProfile",
-      "-Command",
-      `Expand-Archive -LiteralPath '${archive.replace(/'/g, "''")}' -DestinationPath '${dest.replace(/'/g, "''")}' -Force`,
-    ])
-  } else {
-    run("unzip", ["-q", "-o", archive, "-d", dest])
-  }
+  run("tar", ["-xf", archive, "-C", dest])
 }
 
 function install(source, destination) {
