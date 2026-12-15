@@ -1,5 +1,7 @@
 # Guide utilisateur — Story Creator
 
+> Guide complet, illustré et pas à pas (installation, configuration, exemple « Le Corbeau et le Renard », limites, dépannage) : [guide/README.md](guide/README.md).
+
 Story Creator transforme un conte ou un récit en épisodes vidéo verticaux 9:16 sous-titrés, prêts pour TikTok, YouTube Shorts, Instagram Reels et Facebook Reels. L'application est locale-first : projets, médias et rendus restent sur votre machine ; seuls les appels aux fournisseurs IA configurés sortent du réseau local.
 
 ## 1. Installation

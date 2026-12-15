@@ -37,6 +37,7 @@ Vue d'ensemble datée (2026-12-15). **Source de vérité** : [docs/ROADMAP.md](d
 
 Documentation :
 
+- **Guide utilisateur illustré (captures + exemple Le Corbeau et le Renard)** : [docs/guide/README.md](docs/guide/README.md)
 - [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) — cahier des charges fonctionnel et parcours UX.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture, modèle de données, stockage, jobs, rendu, sécurité.
 - [docs/IPC.md](docs/IPC.md) — contrat des commandes Tauri et événements.
