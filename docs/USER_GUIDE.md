@@ -1,0 +1,70 @@
+# Guide utilisateur — Story Creator
+
+Story Creator transforme un conte ou un récit en épisodes vidéo verticaux 9:16 sous-titrés, prêts pour TikTok, YouTube Shorts, Instagram Reels et Facebook Reels. L'application est locale-first : projets, médias et rendus restent sur votre machine ; seuls les appels aux fournisseurs IA configurés sortent du réseau local.
+
+## 1. Installation
+
+Prérequis : Bun ≥ 1.4, Node ≥ 22.23.4, Rust stable et les dépendances système Tauri (Linux : `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`).
+
+```bash
+bun install
+bun run fetch:ffmpeg   # télécharge ffmpeg/ffprobe pour votre plateforme
+bun run tauri dev      # ouvre l'application desktop
+```
+
+Pour produire un installeur : `bun run tauri build`. Les binaires ffmpeg/ffprobe sont embarqués en sidecars : aucune installation système de ffmpeg n'est requise pour l'utilisateur final. Voir [LICENSES.md](LICENSES.md) pour leurs licences.
+
+## 2. Configurer un fournisseur IA
+
+1. Ouvrir **Réglages → Fournisseurs**.
+2. Deux profils sont préconfigurés : **FreeLLMAPI** (prioritaire) et **OpenRouter** (`https://openrouter.ai/api/v1`). Vous pouvez ajouter tout endpoint compatible OpenAI (nom, URL de base, modèles texte/image/TTS).
+3. Saisir la clé API dans le champ prévu : elle est stockée dans le keyring de l'OS (Secret Service, Keychain, Credential Manager), jamais dans SQLite, les manifests ou les exports.
+4. Cliquer sur **Tester la connexion** puis **Lister les modèles** pour valider les modèles texte/image/TTS.
+5. Fallback développement uniquement : variables d'environnement `STORY_CREATOR_API_KEY_FREELLMAPI` / `STORY_CREATOR_API_KEY_OPENROUTER` (ou clé du provider). Ne pas utiliser en production.
+
+Endpoints utilisés : `POST /chat/completions` (texte structuré via `genai`), `POST /images` ou `POST /images/generations` (images), `POST /audio/speech` (voix).
+
+## 3. Créer un épisode en moins de 15 minutes
+
+1. **Accueil** : *Nouveau projet*, collez votre conte (ou importez un fichier texte), choisissez un style visuel et une plateforme (TikTok, YouTube Shorts, Instagram Reels, Facebook Reels).
+2. **Assistant** (`/wizard`) : cadrez la durée, le style, les sous-titres, la musique et la voix, puis validez les estimations avant les générations lourdes.
+3. **Scénario** (`/studio`) : découpez le texte en épisodes et lignes de narration (100 mots/min environ). Chaque ligne est éditable, réordonnable, supprimable ou régénérable.
+4. **Bible de projet** : renseignez personnages, lieux, époque, palette et ton. Ces fiches sont injectées dans tous les prompts ; modifier une fiche signale les images à regénérer.
+5. **Voix off** : synthèse français ligne par ligne via l'API TTS OpenAI-compatible (modèle, voix et instructions configurables). Les fichiers sont nommés `<ep>-<NN>.wav`, mis en cache par hash texte+voix+paramètres et repris après interruption.
+6. **Storyboard** : le nombre d'images est calculé à partir des durées audio réelles (`ceil(durée / 3,6)`), avec un prompt par image (style fixe + description + cadrage vertical + consignes anti-texte/filigrane). Générez par lots de 3 maximum ; les échecs sont retentis et seules les images manquantes sont régénérées.
+7. **Revue visuelle** : planches contact par épisode, marquage des images hors-sujet/brouillons/filigranes, remplacement par la bibliothèque média ou regénération. La bibliothèque permet d'importer images/audio locaux, définir le focus de recadrage 9:16, marquer les favoris et supprimer.
+8. **Bande son** : nappe synthétique paramétrable (drone + bruit rose filtré, fades) ou musique importée en boucle, ducking sous la voix, loudnorm -16 LUFS.
+9. **Sous-titres et animations** : style ASS (police, taille, contour, marge verticale, couleurs, surlignage), découpage ~42 caractères sur 2 lignes maximum, safe zones par plateforme. Styles de mouvement (zoom, pan, parallaxe), transitions et templates de sous-titres/overlays sont prévisualisables.
+10. **Rendu** : file de jobs avec progression, logs, annulation et reprise. Le rendu assemble les plans (recadrage 9:16 centré, Ken Burns, `xfade` 0,35 s, normalisation fps/format), mixe l'audio et encode H.264 + AAC 48 kHz avec faststart. Une QA automatique vérifie durée, dimensions, fps, codecs, bitrate, frames clés et signale les anomalies avant validation.
+11. **Export** : le même épisode peut être exporté en variantes TikTok, YouTube Shorts, Instagram Reels et Facebook Reels (1080×1920, 30 fps, ~8 Mb/s, durées cibles 30–90 s, métadonnées titre/description/hashtags).
+
+## 4. Presets plateformes
+
+| Plateforme | Format | Durée cible | Safe zones (UI / sous-titres) |
+| --- | --- | --- | --- |
+| TikTok | 9:16 1080×1920, 30 fps, H.264/AAC 48 kHz, 8 Mb/s | 30–90 s | top 120 / bottom 420 / left-right 60, marge sous-titres 220 |
+| YouTube Shorts | idem | 30–90 s | top 140 / bottom 380, marge sous-titres 200 |
+| Instagram Reels | idem | 30–90 s | top 140 / bottom 400, marge sous-titres 220 |
+| Facebook Reels | idem | 30–90 s | top 120 / bottom 420, marge sous-titres 220 |
+
+Les presets sont consultables et modifiables depuis **Réglages → Styles & plateformes** (les presets intégrés restent restaurés au démarrage).
+
+## 5. Dépannage
+
+- **Binaires manquants** : lancer `bun run fetch:ffmpeg` ou renseigner un chemin dans **Réglages → Diagnostic** (`ffmpeg_path` / `ffprobe_path`), ou variables `STORY_CREATOR_FFMPEG_PATH` / `STORY_CREATOR_FFPROBE_PATH`.
+- **Aucun encodeur H.264** : le diagnostic liste les encodeurs détectés (`libx264`, `libopenh264`, `h264_vaapi`, `h264_nvenc`, `h264_qsv`, `h264_videotoolbox`, `h264_amf`). Utiliser un build ffmpeg avec au moins un encodeur H.264.
+- **Polices de sous-titres** : les polices sont détectées parmi celles installées sur le système (`fc-list` sous Linux) et validées pour éviter l'injection ASS. Installer une police française lisible (ex. DejaVu Sans) si la liste est vide.
+- **Sous-titres hors cadre** : réduire taille/contour ou augmenter la marge verticale ; vérifier les safe zones du preset plateforme.
+- **Erreurs fournisseur** : HTTP 401/403 = clé refusée ; 402 = crédit/quota épuisé ; 429 = limite de débit (retries automatiques avec backoff) ; 5xx = erreur serveur (retries). Les clés ne sont jamais affichées en clair dans l'interface ou les logs.
+- **Rendu bloqué** : l'annulation est coopérative et peut attendre la fin du processus ffmpeg en cours ; consulter les logs du job.
+- **QA filigrane** : la détection s'appuie sur les marqueurs de la revue visuelle, pas sur une analyse d'image automatique.
+
+## 6. Licences des binaires et des voix
+
+Voir [LICENSES.md](LICENSES.md). En résumé : ffmpeg/ffprobe sont des binaires tiers GPL téléchargés au build (non versionnés) ; les voix sont synthétisées par les fournisseurs configurés et soumises à leurs conditions d'utilisation ; aucune police n'est embarquée dans l'application.
+
+## 7. Modèle de données
+
+- **SQLite** (`story-creator.db` dans le dossier app data) : `projects`, `episodes`, `scenes`, `lines`, `characters`, `locations`, `style_presets`, `voice_profiles`, `providers`, `platform_presets`, `animation_presets`, `assets`, `shots`, `render_jobs`, `jobs`, `job_logs`, `settings`, etc. Les migrations versionnées sont dans `src-tauri/migrations/`.
+- **Fichiers projet** (`projects/<id>/`) : `manifest.json` versionné (format `story-creator-project`, version 1), `media/img`, `media/audio`, `out/`, `cache/`. Les chemins du manifeste sont relatifs et portables ; l'export/import zip ne contient aucun secret.
+- **Flux** : projet → épisodes/lignes → voix (audio + durées) → scénario/storyboard (shots/prompts) → images → bande son → sous-titres/animation → rendu/QA → exports plateformes. Détails complets dans [ARCHITECTURE.md](ARCHITECTURE.md) et le contrat IPC dans [IPC.md](IPC.md).

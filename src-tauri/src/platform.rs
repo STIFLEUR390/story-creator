@@ -232,17 +232,35 @@ mod tests {
         let connection = open_database(&paths.db_path).unwrap();
         let platforms = list_platforms(&connection).unwrap();
         assert_eq!(platforms.len(), 4);
-        let tiktok = platforms
-            .iter()
-            .find(|platform| platform.slug == "tiktok")
-            .unwrap();
-        assert_eq!((tiktok.width, tiktok.height, tiktok.fps), (1080, 1920, 30));
-        assert_eq!(tiktok.video_codec, "libx264");
-        assert_eq!(tiktok.audio_sample_rate, 48000);
-        assert_eq!(tiktok.bitrate_kbps, 8000);
-        assert!(tiktok.faststart);
-        assert!(tiktok.safe_zones["subtitles"]["marginV"].is_number());
-        assert!(tiktok.metadata["hashtags"].is_array());
+        for slug in [
+            "tiktok",
+            "youtube-shorts",
+            "instagram-reels",
+            "facebook-reels",
+        ] {
+            let platform = platforms
+                .iter()
+                .find(|platform| platform.slug == slug)
+                .unwrap_or_else(|| panic!("preset {slug} manquant"));
+            assert_eq!(platform.aspect_ratio, "9:16");
+            assert_eq!(
+                (platform.width, platform.height, platform.fps),
+                (1080, 1920, 30)
+            );
+            assert_eq!(platform.video_codec, "libx264");
+            assert_eq!(platform.audio_codec, "aac");
+            assert_eq!(platform.audio_sample_rate, 48000);
+            assert_eq!(platform.bitrate_kbps, 8000);
+            assert!((30..=90).contains(&platform.min_duration_s));
+            assert_eq!((platform.min_duration_s, platform.max_duration_s), (30, 90));
+            assert!(platform.faststart);
+            let safe = &platform.safe_zones;
+            assert!(safe["subtitles"]["marginV"].as_i64().unwrap_or(0) > 0);
+            for edge in ["top", "bottom", "left", "right"] {
+                assert!(safe["ui"][edge].as_i64().unwrap_or(0) > 0);
+            }
+            assert!(platform.metadata["hashtags"].is_array());
+        }
 
         let presets = list_animation_presets(&connection).unwrap();
         assert!(presets.len() >= 3);

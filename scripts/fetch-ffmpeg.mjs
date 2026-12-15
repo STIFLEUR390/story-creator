@@ -12,6 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { gunzipSync } from "node:zlib"
 
 const root = resolve(import.meta.dir, "..")
 const binariesDir = join(root, "src-tauri", "binaries")
@@ -129,44 +130,27 @@ async function fetchBtbN(targetTriple) {
   install(findFile(extracted, `ffprobe${binName}`), outputFfprobe)
 }
 
-async function fetchAppleX64() {
-  for (const [tool, url] of [
-    ["ffmpeg", "https://evermeet.cx/ffmpeg/getrelease/zip"],
-    ["ffprobe", "https://evermeet.cx/ffprobe/getrelease/zip"],
-  ]) {
-    const archive = join(workdir, `${tool}.zip`)
-    await download(url, archive)
-    const extracted = join(workdir, tool)
-    mkdirSync(extracted, { recursive: true })
-    extractZip(archive, extracted)
-    install(
-      findFile(extracted, tool),
-      tool === "ffmpeg" ? outputFfmpeg : outputFfprobe
-    )
-  }
-}
-
-async function fetchAppleArm64() {
-  for (const [tool, url] of [
-    ["ffmpeg", "https://www.osxexperts.net/ffmpeg8arm.zip"],
-    ["ffprobe", "https://www.osxexperts.net/ffprobe8arm.zip"],
-  ]) {
-    const archive = join(workdir, `${tool}.zip`)
-    await download(url, archive)
-    const extracted = join(workdir, tool)
-    mkdirSync(extracted, { recursive: true })
-    extractZip(archive, extracted)
-    install(
-      findFile(extracted, tool),
-      tool === "ffmpeg" ? outputFfmpeg : outputFfprobe
-    )
+// eugeneware/ffmpeg-static ships GPL static builds for both macOS
+// architectures (evermeet.cx dropped release downloads and osxexperts is gone).
+async function fetchAppleStatic(targetTriple) {
+  const arch = targetTriple.startsWith("aarch64") ? "arm64" : "x64"
+  const base =
+    "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
+  for (const tool of ["ffmpeg", "ffprobe"]) {
+    const url = `${base}/${tool}-darwin-${arch}.gz`
+    console.log(`Downloading ${url}`)
+    const response = await fetch(url, { redirect: "follow" })
+    if (!response.ok)
+      throw new Error(`Download failed (${response.status}): ${url}`)
+    const binary = join(workdir, tool)
+    await Bun.write(binary, gunzipSync(new Uint8Array(await response.arrayBuffer())))
+    install(binary, tool === "ffmpeg" ? outputFfmpeg : outputFfprobe)
   }
 }
 
 try {
   if (target.includes("apple-darwin")) {
-    if (target.startsWith("aarch64")) await fetchAppleArm64()
-    else await fetchAppleX64()
+    await fetchAppleStatic(target)
   } else {
     await fetchBtbN(target)
   }

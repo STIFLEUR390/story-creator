@@ -12,8 +12,9 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 
 ## 2. Versions et workflow de release
 
-- [ ] Aligner les versions avant la première release : `package.json` est en `0.0.1`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json` sont en `0.1.0` (garder les trois identiques, et mettre `Cargo.lock` à jour).
+- [x] Aligner les versions : `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` et `Cargo.lock` sont en `0.1.0`.
 - [ ] Vérifier que `bundle.createUpdaterArtifacts: true` produit bien les artefacts + fichiers `.sig` sur Windows, macOS et Linux.
+- [x] Workflow release : téléchargement des sidecars ffmpeg/ffprobe par cible (`bun run fetch:ffmpeg -- --target=...`) et vérification version/encodeur H.264 avant build.
 - [ ] Vérifier que `uploadUpdaterJson: true` publie/agrège correctement `latest.json` pour toutes les plateformes du matrix (Windows NSIS, macOS aarch64/x86_64, Linux AppImage/deb).
 - [ ] Publier une release de test (le workflow crée un draft) puis la publier : l'endpoint `https://github.com/STIFLEUR390/story-creator/releases/latest/download/latest.json` ne fonctionne qu'avec une release publiée.
 - [ ] Vérifier le contenu de `latest.json` : version, notes, `pub_date`, URL des bundles et signatures pour chaque plateforme.
@@ -46,29 +47,33 @@ Liste de contrôle manuelle après l'intégration des plugins Tauri (instance un
 
 ## 6. Vérifications de build et de packaging
 
-- [ ] `cargo fmt --manifest-path src-tauri/Cargo.toml`
-- [ ] `CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml -j 1` (61 tests OK, 4 smoke ignorés)
-- [ ] `bun run lint`, `bun run typecheck`, `bun run build`
+- [x] `cargo fmt --manifest-path src-tauri/Cargo.toml --check`
+- [x] `CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --locked -j 1` (64 tests OK, 7 smoke ignorés)
+- [x] `bun run lint`, `bun run typecheck`, `bun test` (5 tests), `bun run build`
+- [x] `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked` (avertissements non bloquants)
+- [x] `cargo audit --file src-tauri/Cargo.lock` (0 vulnérabilité ; 4 avertissements unmaintained transitoires)
 - [ ] `bun run fetch:ffmpeg` puis `bun run tauri build` sur au moins une plateforme.
 - [ ] Vérifier que les sidecars `ffmpeg`/`ffprobe` sont bien embarqués et que l'application démarre sans chemins personnalisés.
 - [ ] Vérifier le rendu front sur `/`, `/studio` et `/settings` (le serveur Astro de vérification a été arrêté).
-- [ ] Tester manuellement les interfaces Studio (voix, storyboard, animations, sous-titres, soundtrack, rendu, QA) dans la WebView desktop et pas seulement dans le navigateur.
+- [x] Pages `/`, `/studio`, `/settings`, `/wizard`, `/storyboard` vérifiées dans la WebView desktop via le bridge MCP (voir commentaire Kaneo STO-28/29).
+- [ ] Tester les parcours complets de génération IA (voix/images/rendu) dans la WebView desktop avec de vraies clés fournisseur.
 - [ ] Vérifier l'absence de régression CSP dans la WebView desktop (production et dev).
 
 ## 7. Sécurité et qualité restantes
 
-- [ ] Lancer `cargo audit` (ou équivalent) sur `src-tauri/Cargo.lock` et traiter les vulnérabilités connues.
+- [x] `cargo audit` sur `src-tauri/Cargo.lock` : vulnérabilités `zip` 2.6.1 corrigées par `zip` 9.9.0 ; rapport dans [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
 - [ ] Vérifier que `notification:*` et `updater:*` ne sont pas ajoutés aux capabilities sans nécessité (les commandes Rust validées suffisent).
-- [ ] Ajouter une CI sur push/PR si souhaité (actuellement seul `.github/workflows/release.yml` existe, sur tags `v*`/dispatch).
+- [x] CI push/PR ajoutée (`.github/workflows/ci.yml`) : lint, typecheck, `bun test`, build front, cargo fmt/clippy/test, build Tauri Linux avec sidecars.
 - [ ] Exécuter les smoke tests réseau réels avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored` dans un environnement autorisé.
 - [ ] Vérifier les points connus laissés en l'état :
   - [ ] L'annulation d'un job de rendu n'interrompt pas un process ffmpeg déjà lancé (annulation coopérative).
   - [ ] La détection de filigrane QA s'appuie sur les marqueurs de revue visuelle, pas sur de la vision par ordinateur.
   - [ ] La résolution DNS est contrôlée avant requête mais reqwest résout à nouveau (risque résiduel de rebinding DNS).
-- [ ] Mettre à jour `README.md`, `docs/ARCHITECTURE.md` et `docs/IPC.md` après tout changement de configuration, de commande ou de workflow.
+- [x] `README.md`, `docs/ARCHITECTURE.md`, `docs/IPC.md`, `docs/USER_GUIDE.md`, `docs/LICENSES.md` et `docs/SECURITY_AUDIT.md` mis à jour.
 
 ## 8. Fonctionnalités de roadmap encore à couvrir
 
 - [x] Phase 6 — UI de production (dashboard projets, assistant, storyboard/rendu, réglages complets).
-- [ ] Qualité/CI, packaging multi-plateformes et documentation utilisateur finales (voir [docs/ROADMAP.md](docs/ROADMAP.md), phase 7).
-- [ ] Vérifier les tâches Kaneo restantes (phase 7) et les passer à jour une fois le packaging/release validé.
+- [x] Qualité/CI, scripts packaging multi-plateformes, documentation utilisateur et audit sécurité (voir [docs/ROADMAP.md](docs/ROADMAP.md), phase 7) ; validations OS/réels restantes dans les sections 1 à 6.
+- [x] Bridge MCP Tauri (`tauri-plugin-mcp-bridge`, debug uniquement) intégré et vérifié avec `mcp-server-tauri`.
+- [x] Tâches Kaneo phase 7 (STO-30 à STO-33) traitées et passées à jour ; release réelle à valider avec les secrets GitHub.

@@ -18,6 +18,7 @@ jobs:
             platform: "windows-latest"
             args: "--bundles nsis"
             rustTargets: ""
+            rustTarget: "x86_64-pc-windows-msvc"
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
             portableUpload: true
@@ -25,6 +26,7 @@ jobs:
             platform: "macos-latest"
             args: "--target aarch64-apple-darwin --bundles dmg"
             rustTargets: "aarch64-apple-darwin"
+            rustTarget: "aarch64-apple-darwin"
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
             portableUpload: false
@@ -32,6 +34,7 @@ jobs:
             platform: "macos-latest"
             args: "--target x86_64-apple-darwin --bundles dmg"
             rustTargets: "x86_64-apple-darwin"
+            rustTarget: "x86_64-apple-darwin"
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
             portableUpload: false
@@ -39,6 +42,7 @@ jobs:
             platform: "ubuntu-22.04"
             args: "--bundles appimage,deb"
             rustTargets: ""
+            rustTarget: "x86_64-unknown-linux-gnu"
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
             portableUpload: false
@@ -68,7 +72,21 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install frontend dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
+
+      - name: Fetch ffmpeg/ffprobe sidecars
+        run: bun run fetch:ffmpeg -- --target=${{ matrix.rustTarget }}
+
+      - name: Verify sidecar binaries
+        shell: bash
+        run: |
+          suffix=""
+          if [[ "${{ matrix.platform }}" == windows-* ]]; then suffix=".exe"; fi
+          ffmpeg="src-tauri/binaries/ffmpeg-${{ matrix.rustTarget }}${suffix}"
+          ffprobe="src-tauri/binaries/ffprobe-${{ matrix.rustTarget }}${suffix}"
+          "$ffmpeg" -version
+          "$ffprobe" -version
+          "$ffmpeg" -hide_banner -encoders | grep -Eq "libx264|libopenh264|h264_videotoolbox|h264_vaapi|h264_nvenc|h264_qsv|h264_amf"
 
       - name: Build and publish
         id: tauri

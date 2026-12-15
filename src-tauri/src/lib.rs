@@ -78,6 +78,14 @@ pub fn run() {
             }
         }));
     }
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(
+            tauri_plugin_mcp_bridge::Builder::new()
+                .bind_address("127.0.0.1")
+                .build(),
+        );
+    }
     builder
         .plugin(
             tauri_plugin_log::Builder::new()

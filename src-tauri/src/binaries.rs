@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -60,9 +61,9 @@ fn is_file(path: &Path) -> bool {
     path.is_file()
 }
 
-fn find_in_path(file_name: &str) -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    for directory in std::env::split_paths(&paths) {
+fn find_in_path(file_name: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
+    let paths = path_env?;
+    for directory in std::env::split_paths(paths) {
         let candidate = directory.join(file_name);
         if is_file(&candidate) {
             return Some(candidate);
@@ -76,6 +77,17 @@ pub fn resolve_binary(
     kind: BinaryKind,
     exe_dir: Option<&Path>,
     dev_dir: Option<&Path>,
+) -> Result<ResolvedBinary, String> {
+    let path_env = std::env::var_os("PATH");
+    resolve_binary_with_path(connection, kind, exe_dir, dev_dir, path_env.as_deref())
+}
+
+fn resolve_binary_with_path(
+    connection: &Connection,
+    kind: BinaryKind,
+    exe_dir: Option<&Path>,
+    dev_dir: Option<&Path>,
+    path_env: Option<&OsStr>,
 ) -> Result<ResolvedBinary, String> {
     let key = kind.settings_key();
     if let Ok(Some(configured)) = read_setting(connection, key) {
@@ -145,7 +157,7 @@ pub fn resolve_binary(
         }
     }
 
-    if let Some(candidate) = find_in_path(&file_name) {
+    if let Some(candidate) = find_in_path(&file_name, path_env) {
         return Ok(ResolvedBinary {
             path: candidate,
             source: "path".to_string(),
@@ -261,13 +273,23 @@ pub fn diagnose_with(
     exe_dir: Option<&Path>,
     dev_dir: Option<&Path>,
 ) -> BinariesDiagnostic {
+    let path_env = std::env::var_os("PATH");
+    diagnose_with_path(connection, exe_dir, dev_dir, path_env.as_deref())
+}
+
+fn diagnose_with_path(
+    connection: &Connection,
+    exe_dir: Option<&Path>,
+    dev_dir: Option<&Path>,
+    path_env: Option<&OsStr>,
+) -> BinariesDiagnostic {
     let ffmpeg = probe_binary(
         BinaryKind::Ffmpeg,
-        resolve_binary(connection, BinaryKind::Ffmpeg, exe_dir, dev_dir),
+        resolve_binary_with_path(connection, BinaryKind::Ffmpeg, exe_dir, dev_dir, path_env),
     );
     let ffprobe = probe_binary(
         BinaryKind::Ffprobe,
-        resolve_binary(connection, BinaryKind::Ffprobe, exe_dir, dev_dir),
+        resolve_binary_with_path(connection, BinaryKind::Ffprobe, exe_dir, dev_dir, path_env),
     );
 
     let mut errors = Vec::new();
@@ -509,10 +531,11 @@ mod tests {
         let dir = tempdir().unwrap();
         let paths = StoragePaths::new(dir.path().join("app-data"));
         let connection = open_database(&paths.db_path).unwrap();
-        let diagnostic = diagnose_with(
+        let diagnostic = diagnose_with_path(
             &connection,
             Some(&dir.path().join("empty-exe")),
             Some(&dir.path().join("empty-dev")),
+            None,
         );
         assert!(!diagnostic.ready);
         assert!(!diagnostic.ffmpeg.available);

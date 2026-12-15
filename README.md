@@ -30,7 +30,7 @@ Les projets, médias et réglages restent sur la machine (SQLite + fichiers dans
 - **Phase 6 — UI de production** : terminée (dashboard, assistant, storyboard/rendu, réglages complets).
 - **Plugins desktop** : instance unique, dialogues natifs, notifications, mises à jour manuelles signées.
 - **Qualité de rendu** : QA étendue et encodeurs H.264 matériels avec fallback.
-- **À venir (Phase 7)** : CI/tests frontend, packaging multi-plateformes et documentation finale — voir [docs/ROADMAP.md](docs/ROADMAP.md) et [A_FAIRE.md](A_FAIRE.md).
+- **Phase 7** : CI push/PR (`.github/workflows/ci.yml`), tests frontend (`bun test`), sidecars ffmpeg/ffprobe téléchargés dans le workflow release, documentation utilisateur ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)), licences ([docs/LICENSES.md](docs/LICENSES.md)) et audit sécurité ([docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)) ; checklist manuelle de release/OS réels dans [A_FAIRE.md](A_FAIRE.md).
 
 Documentation :
 
@@ -113,6 +113,13 @@ Le projet utilise une API **compatible OpenAI** avec deux profils seedés, dans 
 - Profils de voix françaises seedés (`nova`/`alloy`/`shimmer`, `model: "auto"`) + catalogue de voix ; synthèse via `/audio/speech` avec cache disque et durée exacte ffprobe.
 - Images retournées en JPEG/PNG converties en PNG canonique côté pipeline ; reprises et cache par hash.
 
+## Documentation
+
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — guide utilisateur, dépannage, presets plateformes, modèle de données.
+- [docs/LICENSES.md](docs/LICENSES.md) — licences des sidecars ffmpeg/ffprobe, voix et polices.
+- [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — audit sécurité et risques résiduels.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/IPC.md](docs/IPC.md) — architecture et contrat IPC.
+
 ## Architecture en bref
 
 ```
@@ -167,10 +174,15 @@ scripts/fetch-ffmpeg.mjs     Téléchargement des sidecars ffmpeg/ffprobe
 ```bash
 bun run lint
 bun run typecheck
+bun test
 bun run build
-CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml -j 1
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked
+CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml --locked -j 1
+cargo audit --file src-tauri/Cargo.lock
 ```
 
+- Suite frontend : **5 tests** `bun test` (formatage, redaction des secrets dans DebugPanel, messages d'erreur IPC).
 - Suite Rust : **64 tests** + **7 smoke tests réseau ignorés** (migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, scénario, storyboard, voix, bibliothèque, lots d’images, mixage audio, revue, plateformes/animations, ASS/safe zones, rendu 4 plateformes 1080×1920 + QA étendue + aperçu, sécurité, archivage/overview, dialogues natifs).
 - Smoke tests réels optionnels :
 
@@ -183,12 +195,13 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo test --manifest-path src-tauri/Cargo.toml -j 1
 
   Les smoke OpenRouter couvrent chat JSON structuré + validation des catalogues, image 9:16 et TTS avec profil de voix basculé sur OpenRouter.
 
-- Le workflow `.github/workflows/release.yml` (tags `v*` ou dispatch manuel) crée une release draft, signe les artefacts avec `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, publie `latest.json` et ajoute l’exécutable portable Windows.
-- Aucune CI n’est déclenchée sur simple push : voir [A_FAIRE.md](A_FAIRE.md) pour la checklist packaging/release/manuel.
+- La CI `.github/workflows/ci.yml` tourne sur `push` (master) et `pull_request` : lint, typecheck, `bun test`, build front, `cargo fmt --check`, `cargo clippy`, `cargo test --locked` et build Tauri Linux avec sidecars.
+- Le workflow `.github/workflows/release.yml` (tags `v*` ou dispatch manuel) télécharge les sidecars ffmpeg/ffprobe pour chaque cible, vérifie leur présence/encodeurs H.264, crée une release draft, signe les artefacts avec `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, publie `latest.json` et ajoute l’exécutable portable Windows.
+- Checklist manuelle restante (secrets GitHub, tests OS réels, notifications, mises à jour) : [A_FAIRE.md](A_FAIRE.md).
 
 ## Sécurité et limites connues
 
-- CSP stricte, `withGlobalTauri: false`, capabilities minimales, validation centralisée des chemins/URLs/archives, protection SSRF/DNS, dialogues et notifications encapsulés côté Rust.
+- CSP stricte, `withGlobalTauri: false`, capabilities minimales, validation centralisée des chemins/URLs/archives, protection SSRF/DNS, dialogues et notifications encapsulés côté Rust. `tauri-plugin-mcp-bridge` est enregistré uniquement en debug (`127.0.0.1:9223`) pour l'automatisation de test ; rapport détaillé dans [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
 - Pas de STT/Whisper embarqué : les timings de sous-titres viennent des lignes TTS.
 - L’annulation d’un job de rendu est coopérative et n’interrompt pas un processus ffmpeg déjà lancé.
 - La détection de filigrane QA s’appuie sur les marqueurs de revue visuelle, pas sur de la vision par ordinateur.

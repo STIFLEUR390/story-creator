@@ -331,5 +331,5 @@ Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>
 ## Tests
 
 - Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (64 tests + 7 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires (dont encodeurs H.264 matériels), providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones, rendu de 4 variantes 1080×1920 avec QA ffprobe/frames/black/freeze/silence et aperçu vidéo, dialogues natifs. Smoke OpenRouter : `real_openrouter_smoke_test`, `real_openrouter_image_smoke_test`, `real_openrouter_tts_smoke_test` avec `STORY_CREATOR_API_KEY_OPENROUTER`.
-- Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
+- Front : `bun test` (5 tests : formatage, redaction des secrets, messages d'erreur IPC), `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`. CI : `.github/workflows/ci.yml`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.
