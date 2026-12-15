@@ -948,6 +948,55 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "requires a real FreeLLMAPI key in STORY_CREATOR_API_KEY_FREELLMAPI and ffmpeg"]
+    async fn real_freellmapi_image_smoke_test() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let result = generate_images_batch(
+            Arc::clone(&db),
+            &paths,
+            &client,
+            ImageBatchInput {
+                provider_id: Some("freellmapi".into()),
+                model: Some("auto".into()),
+                prompts: vec![
+                    "Un baobab au coucher du soleil, peinture africaine cinématographique, composition verticale".into(),
+                ],
+                aspect_ratio: Some("9:16".into()),
+                resolution: Some("1K".into()),
+                response_format: Some("b64_json".into()),
+                ..Default::default()
+            },
+            200,
+        )
+        .await
+        .unwrap();
+        assert!(result.items[0].ok, "{:?}", result.items[0].error);
+        let image = result.items[0].result.as_ref().unwrap();
+        assert_eq!(image.provider_id, "freellmapi");
+        assert!(image.bytes > 1000);
+        assert!(std::path::Path::new(&image.path).is_file());
+        assert!(matches!(
+            image.mime_type.as_str(),
+            "image/jpeg" | "image/png"
+        ));
+        let connection = db.lock().unwrap();
+        let converted = dir.path().join("converted.png");
+        crate::binaries::ensure_png_file(
+            &connection,
+            std::path::Path::new(&image.path),
+            &converted,
+            image.mime_type == "image/png",
+        )
+        .unwrap();
+        let bytes = std::fs::read(&converted).unwrap();
+        assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
     #[test]
     fn validates_inputs_and_formats() {
         assert_eq!(validate_aspect_ratio("9:16").unwrap(), "9:16");

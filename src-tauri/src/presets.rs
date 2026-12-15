@@ -436,70 +436,48 @@ pub fn delete_voice_profile(connection: &Connection, id: &str) -> ApiResult<()> 
 }
 
 pub fn tts_voice_catalog() -> Vec<TtsVoiceOption> {
+    // FreeLLMAPI routes speech through its media catalog with model "auto" and
+    // translates OpenAI voice names to the selected provider's voice.
     vec![
         TtsVoiceOption {
-            id: "sarah".into(),
-            label: "Sarah — ElevenLabs Multilingual".into(),
+            id: "nova".into(),
+            label: "Nova — FreeLLMAPI (chaleureuse)".into(),
             language: "fr".into(),
-            family: "elevenlabs".into(),
-            model_hint: "elevenlabs/eleven-multilingual-v2".into(),
+            family: "openai".into(),
+            model_hint: "auto".into(),
             notes: "Voix féminine chaleureuse, bonne pour le conte.".into(),
         },
         TtsVoiceOption {
-            id: "rachel".into(),
-            label: "Rachel — ElevenLabs Multilingual".into(),
+            id: "alloy".into(),
+            label: "Alloy — FreeLLMAPI (posée)".into(),
             language: "fr".into(),
-            family: "elevenlabs".into(),
-            model_hint: "elevenlabs/eleven-multilingual-v2".into(),
-            notes: "Voix féminine posée et claire.".into(),
+            family: "openai".into(),
+            model_hint: "auto".into(),
+            notes: "Voix posée et claire pour la narration.".into(),
         },
         TtsVoiceOption {
-            id: "kore".into(),
-            label: "Kore — Gemini TTS".into(),
+            id: "shimmer".into(),
+            label: "Shimmer — FreeLLMAPI (douce)".into(),
             language: "fr".into(),
-            family: "gemini".into(),
-            model_hint: "google/gemini-2.5-flash-preview-tts".into(),
-            notes: "Voix neutre et naturelle pour la narration.".into(),
-        },
-        TtsVoiceOption {
-            id: "puck".into(),
-            label: "Puck — Gemini TTS".into(),
-            language: "fr".into(),
-            family: "gemini".into(),
-            model_hint: "google/gemini-2.5-flash-preview-tts".into(),
-            notes: "Voix plus dynamique, adaptée aux récits vivants.".into(),
-        },
-        TtsVoiceOption {
-            id: "fr-FR-DeniseNeural".into(),
-            label: "Denise — Azure MAI-Voice (fr-FR)".into(),
-            language: "fr".into(),
-            family: "azure".into(),
-            model_hint: "azure/mai-voice-1".into(),
+            family: "openai".into(),
+            model_hint: "auto".into(),
             notes: "Voix féminine douce et expressive.".into(),
         },
         TtsVoiceOption {
-            id: "fr-FR-HenriNeural".into(),
-            label: "Henri — Azure MAI-Voice (fr-FR)".into(),
+            id: "echo".into(),
+            label: "Echo — FreeLLMAPI (masculine)".into(),
             language: "fr".into(),
-            family: "azure".into(),
-            model_hint: "azure/mai-voice-1".into(),
+            family: "openai".into(),
+            model_hint: "auto".into(),
             notes: "Voix masculine posée pour les contes.".into(),
         },
         TtsVoiceOption {
-            id: "ff_siwis".into(),
-            label: "Siwis — Kokoro (fr)".into(),
+            id: "onyx".into(),
+            label: "Onyx — FreeLLMAPI (grave)".into(),
             language: "fr".into(),
-            family: "kokoro".into(),
-            model_hint: "kokoro/82m-fr".into(),
-            notes: "Voix féminine légère, bon compromis vitesse/qualité.".into(),
-        },
-        TtsVoiceOption {
-            id: "neutral-fr".into(),
-            label: "Neutral — Voxtral (fr)".into(),
-            language: "fr".into(),
-            family: "voxtral".into(),
-            model_hint: "mistralai/voxtral-small-24b-2507".into(),
-            notes: "Voix neutre multilingue.".into(),
+            family: "openai".into(),
+            model_hint: "auto".into(),
+            notes: "Voix grave et narrative.".into(),
         },
     ]
 }
@@ -648,6 +626,6 @@ mod tests {
         let voices = tts_voice_catalog();
         voices
             .iter()
-            .any(|voice| voice.language == "fr" && voice.family == "elevenlabs")
+            .any(|voice| voice.language == "fr" && voice.model_hint == "auto")
     }
 }

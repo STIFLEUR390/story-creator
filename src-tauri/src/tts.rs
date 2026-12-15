@@ -651,6 +651,41 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires a real FreeLLMAPI key in STORY_CREATOR_API_KEY_FREELLMAPI and ffprobe"]
+    async fn real_freellmapi_tts_smoke_test() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        let client = crate::ai_http::ai_http_client().unwrap();
+        let result = synthesize_speech(
+            db,
+            &paths,
+            &client,
+            TtsSynthesizeInput {
+                provider_id: Some("freellmapi".into()),
+                model: Some("auto".into()),
+                voice: Some("alloy".into()),
+                language: Some("fr".into()),
+                instructions: Some("Narration française chaleureuse.".into()),
+                text: "Bonjour, ceci est un test de synthèse vocale française.".into(),
+                response_format: Some("wav".into()),
+                speed: Some(1.0),
+                ..Default::default()
+            },
+            200,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.provider_id, "freellmapi");
+        assert_eq!(result.model, "auto");
+        assert_eq!(result.format, "wav");
+        assert!(result.bytes > 1000);
+        assert!(result.duration_ms > 0);
+        assert!(std::path::Path::new(&result.path).is_file());
+    }
+
+    #[tokio::test]
     async fn validates_tts_inputs_before_network() {
         let dir = tempdir().unwrap();
         let paths = StoragePaths::new(dir.path().join("app-data"));

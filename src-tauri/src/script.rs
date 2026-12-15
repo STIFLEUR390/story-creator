@@ -1595,6 +1595,78 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires a real FreeLLMAPI key in STORY_CREATOR_API_KEY_FREELLMAPI"]
+    async fn real_freellmapi_script_split_smoke_test() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let project = create_project(
+            &connection,
+            &paths,
+            CreateProjectInput {
+                name: "Conte réel".into(),
+                source_text: Some(
+                    "Un matin, Awa découvre un baobab qui parle au bord du fleuve. Le baobab lui demande de retrouver trois graines d'or volées par le vent. Awa traverse la savane, aide un vieux pêcheur et retrouve les graines dans la case du chef. Elle les rend au baobab, qui fait tomber une pluie douce sur tout le village. Les habitants dansent jusqu'au soir et promettent de protéger l'arbre pour toujours.".into(),
+                ),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        bible::create_character(
+            &connection,
+            &paths,
+            crate::models::CreateCharacterInput {
+                project_id: project.id.clone(),
+                name: "Awa".into(),
+                description: Some("Jeune fille curieuse".into()),
+                visual_markers: Some("pagne indigo".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        bible::update_project_bible(
+            &connection,
+            &paths,
+            &project.id,
+            UpdateProjectBibleInput {
+                tone: Some("Conte oral chaleureux".into()),
+                era: Some("Afrique précoloniale".into()),
+                palette: Some("or et indigo".into()),
+                style_preset_id: Some("style-african-cinematic".into()),
+            },
+        )
+        .unwrap();
+        let db = Arc::new(Mutex::new(connection));
+        let manifest = split_text(
+            Arc::clone(&db),
+            &paths,
+            ScriptSplitInput {
+                project_id: project.id.clone(),
+                provider_id: Some("freellmapi".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!manifest.episodes.is_empty());
+        assert!(manifest.episodes[0].scenes.len() >= 1);
+        assert!(manifest.episodes[0].scenes[0].lines.len() >= 1);
+        assert!(manifest.episodes[0].estimated_duration_ms > 0);
+        let connection = db.lock().unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM episodes WHERE project_id = ?1",
+                params![project.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count as usize, manifest.episodes.len());
+        let manifest_json =
+            std::fs::read_to_string(paths.project_dir(&project.id).join("manifest.json")).unwrap();
+        assert!(manifest_json.contains(&manifest.episodes[0].title));
+    }
+
+    #[tokio::test]
     async fn regenerates_single_line_with_llm() {
         let server = MockServer::start(Arc::new(|_payload| {
             "\"Awa contemple le fleuve silencieux.\"".to_string()

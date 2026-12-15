@@ -21,6 +21,12 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
             "UPDATE provider_configs SET base_url = 'https://ia-freellmapi.applix.fr/v1', updated_at = ?1 WHERE id = 'freellmapi' AND base_url = 'http://localhost:3001/v1'",
             params![Utc::now().to_rfc3339()],
         )?;
+        // The deployed FreeLLMAPI media catalog routes speech/images through
+        // model "auto"; migrate the old provider-specific preset placeholders.
+        connection.execute(
+            "UPDATE voice_profiles SET model = 'auto', updated_at = ?1 WHERE provider_id = 'freellmapi' AND model IN ('elevenlabs/eleven-multilingual-v2', 'google/gemini-2.5-flash-preview-tts', 'azure/mai-voice-1')",
+            params![Utc::now().to_rfc3339()],
+        )?;
         return Ok(());
     }
     let timestamp = Utc::now().to_rfc3339();
@@ -126,23 +132,23 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
     let voices = [
         (
             "voice-preset-fr-elevenlabs",
-            "Français — ElevenLabs Multilingual",
-            "elevenlabs/eleven-multilingual-v2",
-            "Sarah",
+            "Français — FreeLLMAPI (voix chaleureuse)",
+            "auto",
+            "nova",
             "Narration française chaleureuse, débit naturel, articulation soignée.",
         ),
         (
             "voice-preset-fr-gemini",
-            "Français — Gemini TTS",
-            "google/gemini-2.5-flash-preview-tts",
-            "Kore",
+            "Français — FreeLLMAPI (voix posée)",
+            "auto",
+            "alloy",
             "Voix posée et claire, idéale pour un conte oral.",
         ),
         (
             "voice-preset-fr-azure",
-            "Français — Azure MAI-Voice",
-            "azure/mai-voice-1",
-            "fr-FR-DeniseNeural",
+            "Français — FreeLLMAPI (voix douce)",
+            "auto",
+            "shimmer",
             "Voix féminine douce et expressive.",
         ),
     ];

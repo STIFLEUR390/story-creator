@@ -94,7 +94,7 @@ Le projet utilise une API **compatible OpenAI**. Deux fournisseurs sont prévus,
 
 - Presets de styles intégrés (peinture africaine cinématographique, photoréaliste, estampe, aquarelle, animation 2D) avec phrase de style fixe + suffixe anti-anachronisme/filigrane, éditables dans **Réglages → Styles**.
 - Constructeur de prompt (`prompt_build_image`) qui injecte automatiquement les descriptions stables des personnages et des lieux (table `locations`) à chaque scène, garantissant la cohérence d'un épisode à l'autre.
-- Presets de voix françaises seedés (ElevenLabs Multilingual, Gemini TTS, Azure MAI-Voice) + catalogue de voix disponibles ; synthèse via `/audio/speech` avec cache disque et durée exacte ffprobe.
+- Presets de voix françaises seedés (voix `nova`/`alloy`/`shimmer` via `model: "auto"` FreeLLMAPI) + catalogue de voix disponibles ; synthèse via `/audio/speech` (`model: "auto"`, `voice`, `response_format: "wav"`) avec cache disque et durée exacte ffprobe. Pour les médias, FreeLLMAPI route avec `model: "auto"` vers ses fournisseurs activés (images retournées en JPEG/PNG converties en PNG canonique côté pipeline).
 
 En développement, les profils fournisseurs sont des lignes de `provider_configs` (nom, `base_url`, `kind`, modèles/capacités, priorité, activé, défaut) ; FreeLLMAPI a la priorité 10 et OpenRouter la priorité 20. **Aucune clé API n'est stockée en base, dans les manifests ou dans les exports**.
 

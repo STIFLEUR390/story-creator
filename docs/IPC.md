@@ -5,22 +5,25 @@ Toutes les commandes Tauri sont appelées depuis le front via `src/lib/ipc/clien
 Les erreurs ont toujours la forme :
 
 ```json
-{ "code": "VALIDATION_ERROR | NOT_FOUND | CONFLICT | INTERNAL_ERROR", "message": "…" }
+{
+  "code": "VALIDATION_ERROR | NOT_FOUND | CONFLICT | INTERNAL_ERROR",
+  "message": "…"
+}
 ```
 
 ## Domaines
 
-| Domaine | Préfixe commandes | Phase |
-| --- | --- | --- |
-| projets / stockage | `project*`, `projects_*` | 1 (implémenté) |
-| jobs | `job*`, `jobs_*` | 1 (implémenté) |
-| réglages / binaires | `settings_*` | 1 (implémenté) |
-| fournisseurs | `provider*`, `providers_*` | 2 (implémenté) |
-| styles / prompts | `style_preset_*`, `location_*`, `prompt_build_image` | 2 (implémenté) |
-| médias (images, TTS, voix) | `media_*`, `voice_profile_*`, `tts_list_voices` | 2 (implémenté) |
-| bible / scénario / storyboard | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*` | 3 (implémenté) |
-| production média (voix, bibliothèque, lots, bande son, revue) | `voice_*`, `media_*`, `storyboard_generate_episode_images`, `soundtrack_*`, `review_*` | 4 (implémenté) |
-| rendu | `render_*` | 5 (planifié) |
+| Domaine                                                       | Préfixe commandes                                                                              | Phase          |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------- |
+| projets / stockage                                            | `project*`, `projects_*`                                                                       | 1 (implémenté) |
+| jobs                                                          | `job*`, `jobs_*`                                                                               | 1 (implémenté) |
+| réglages / binaires                                           | `settings_*`                                                                                   | 1 (implémenté) |
+| fournisseurs                                                  | `provider*`, `providers_*`                                                                     | 2 (implémenté) |
+| styles / prompts                                              | `style_preset_*`, `location_*`, `prompt_build_image`                                           | 2 (implémenté) |
+| médias (images, TTS, voix)                                    | `media_*`, `voice_profile_*`, `tts_list_voices`                                                | 2 (implémenté) |
+| bible / scénario / storyboard                                 | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*` | 3 (implémenté) |
+| production média (voix, bibliothèque, lots, bande son, revue) | `voice_*`, `media_*`, `storyboard_generate_episode_images`, `soundtrack_*`, `review_*`         | 4 (implémenté) |
+| rendu                                                         | `render_*`                                                                                     | 5 (planifié)   |
 
 ## Types
 
@@ -56,13 +59,23 @@ type Job = {
   updatedAt: string
 }
 
-type JobLog = { id: number; jobId: string; level: string; message: string; createdAt: string }
+type JobLog = {
+  id: number
+  jobId: string
+  level: string
+  message: string
+  createdAt: string
+}
 
 type BinariesDiagnostic = {
   ffmpeg: BinaryInfo
   ffprobe: BinaryInfo
   h264Encoders: string[]
-  hardwareEncoders: { libx264: boolean; libopenh264: boolean; h264_vaapi: boolean }
+  hardwareEncoders: {
+    libx264: boolean
+    libopenh264: boolean
+    h264_vaapi: boolean
+  }
   ready: boolean
   errors: string[]
 }
@@ -72,27 +85,27 @@ type BinariesDiagnostic = {
 
 ### Projets / stockage
 
-| Commande | Arguments | Retour | Notes |
-| --- | --- | --- | --- |
-| `projects_list` | — | `Project[]` | Triés par `updatedAt` décroissant. |
-| `project_get` | `{ id }` | `Project` | `NOT_FOUND` si absent. |
-| `project_create` | `{ input: { name, description?, language?, sourceText? } }` | `Project` | `name` trim non vide ≤ 200 car., langue défaut `fr`, crée l'arborescence + `manifest.json`. |
-| `project_update` | `{ id, input: { name?, description?, language?, sourceText? } }` | `Project` | Valide nom/langue, réécrit le manifeste. |
-| `project_delete` | `{ id }` | `void` | Supprime la ligne (cascade) et le dossier projet. |
-| `project_duplicate` | `{ id }` | `Project` | Nouveau nom `… (copie)`, copie les fichiers et recrée le manifeste. |
-| `project_export_zip` | `{ id, destination }` | `string` | Écrit `manifest.json` + `media/` dans le zip ; exclut `cache/` et `out/`. |
-| `project_import_zip` | `{ zipPath }` | `Project` | Valide format/version du manifeste et chemins ; nouveau `id`. |
-| `project_cleanup_orphans` | — | `{ removedProjectDirs: string[], removedFiles: string[] }` | Supprime les dossiers projet inconnus et médias non référencés. |
+| Commande                  | Arguments                                                        | Retour                                                     | Notes                                                                                       |
+| ------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `projects_list`           | —                                                                | `Project[]`                                                | Triés par `updatedAt` décroissant.                                                          |
+| `project_get`             | `{ id }`                                                         | `Project`                                                  | `NOT_FOUND` si absent.                                                                      |
+| `project_create`          | `{ input: { name, description?, language?, sourceText? } }`      | `Project`                                                  | `name` trim non vide ≤ 200 car., langue défaut `fr`, crée l'arborescence + `manifest.json`. |
+| `project_update`          | `{ id, input: { name?, description?, language?, sourceText? } }` | `Project`                                                  | Valide nom/langue, réécrit le manifeste.                                                    |
+| `project_delete`          | `{ id }`                                                         | `void`                                                     | Supprime la ligne (cascade) et le dossier projet.                                           |
+| `project_duplicate`       | `{ id }`                                                         | `Project`                                                  | Nouveau nom `… (copie)`, copie les fichiers et recrée le manifeste.                         |
+| `project_export_zip`      | `{ id, destination }`                                            | `string`                                                   | Écrit `manifest.json` + `media/` dans le zip ; exclut `cache/` et `out/`.                   |
+| `project_import_zip`      | `{ zipPath }`                                                    | `Project`                                                  | Valide format/version du manifeste et chemins ; nouveau `id`.                               |
+| `project_cleanup_orphans` | —                                                                | `{ removedProjectDirs: string[], removedFiles: string[] }` | Supprime les dossiers projet inconnus et médias non référencés.                             |
 
 ### Jobs
 
-| Commande | Arguments | Retour | Notes |
-| --- | --- | --- | --- |
-| `jobs_list` | `{ projectId?: string \| null }` | `Job[]` | Filtre optionnel par projet, plus récents d'abord. |
-| `job_get` | `{ id }` | `Job` | `NOT_FOUND` si absent. |
-| `job_logs` | `{ id }` | `JobLog[]` | Ordre chronologique. |
-| `job_cancel` | `{ id }` | `Job` | Annulation coopérative ; `CONFLICT` si déjà terminé. |
-| `job_retry` | `{ id }` | `Job` | Seulement `error` ou `cancelled` ; `CONFLICT` sinon. |
+| Commande     | Arguments                        | Retour     | Notes                                                |
+| ------------ | -------------------------------- | ---------- | ---------------------------------------------------- |
+| `jobs_list`  | `{ projectId?: string \| null }` | `Job[]`    | Filtre optionnel par projet, plus récents d'abord.   |
+| `job_get`    | `{ id }`                         | `Job`      | `NOT_FOUND` si absent.                               |
+| `job_logs`   | `{ id }`                         | `JobLog[]` | Ordre chronologique.                                 |
+| `job_cancel` | `{ id }`                         | `Job`      | Annulation coopérative ; `CONFLICT` si déjà terminé. |
+| `job_retry`  | `{ id }`                         | `Job`      | Seulement `error` ou `cancelled` ; `CONFLICT` sinon. |
 
 L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les commandes d'enfilement par domaine arriveront avec les phases 2–5.
 
@@ -103,54 +116,54 @@ L'enfilement des jobs est interne pour l'instant (`JobManager::submit`) ; les co
 
 ### Réglages / binaires
 
-| Commande | Arguments | Retour | Notes |
-| --- | --- | --- | --- |
-| `settings_get` | `{ key }` | `string \| null` | Clé 1–100 car. |
-| `settings_set` | `{ key, value }` | `void` | Valeur ≤ 4096 car. |
-| `settings_delete` | `{ key }` | `void` | — |
-| `settings_binaries_diagnostic` | — | `BinariesDiagnostic` | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs. |
-| `settings_set_binary_path` | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic` | Vide/`null` efface le chemin personnalisé. |
+| Commande                       | Arguments                                               | Retour               | Notes                                                      |
+| ------------------------------ | ------------------------------------------------------- | -------------------- | ---------------------------------------------------------- |
+| `settings_get`                 | `{ key }`                                               | `string \| null`     | Clé 1–100 car.                                             |
+| `settings_set`                 | `{ key, value }`                                        | `void`               | Valeur ≤ 4096 car.                                         |
+| `settings_delete`              | `{ key }`                                               | `void`               | —                                                          |
+| `settings_binaries_diagnostic` | —                                                       | `BinariesDiagnostic` | Résout ffmpeg/ffprobe, versions, encodeurs H.264, erreurs. |
+| `settings_set_binary_path`     | `{ tool: "ffmpeg" \| "ffprobe", path: string \| null }` | `BinariesDiagnostic` | Vide/`null` efface le chemin personnalisé.                 |
 
 ## Commandes implémentées (Phase 2)
 
 ### Fournisseurs et clés API
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `providers_list` | — | `ProviderConfig[]` (sans clé : `hasApiKey`, `apiKeySource`, `envVar`) |
-| `provider_get` | `{ id }` | `ProviderConfig` |
-| `provider_create` | `{ input: { id?, name, baseUrl, kind?, models?, capabilities?, priority?, enabled?, isDefault? } }` | `ProviderConfig` |
-| `provider_update` | `{ id, input: { …champs optionnels } }` | `ProviderConfig` |
-| `provider_delete` | `{ id }` | `void` (supprime aussi la clé keyring) |
-| `provider_set_default` | `{ id }` | `ProviderConfig` |
-| `provider_set_api_key` | `{ providerId, apiKey }` | `ProviderConfig` (clé jamais renvoyée ; argument masqué dans le DebugPanel) |
-| `provider_delete_api_key` | `{ providerId }` | `ProviderConfig` |
-| `provider_test_connection` | `{ id }` | `ProviderConnectionTest` (GET `/models`, validation des modèles configurés) |
-| `provider_list_models` | `{ id }` | `string[]` |
-| `provider_generate_text` | `{ request: ProviderTextRequest }` | `ProviderTextResponse` (texte/JSON structuré via `genai`, fallback providers) |
-| `project_set_provider` | `{ id, providerId }` | `Project` |
+| Commande                   | Arguments                                                                                           | Retour                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `providers_list`           | —                                                                                                   | `ProviderConfig[]` (sans clé : `hasApiKey`, `apiKeySource`, `envVar`)         |
+| `provider_get`             | `{ id }`                                                                                            | `ProviderConfig`                                                              |
+| `provider_create`          | `{ input: { id?, name, baseUrl, kind?, models?, capabilities?, priority?, enabled?, isDefault? } }` | `ProviderConfig`                                                              |
+| `provider_update`          | `{ id, input: { …champs optionnels } }`                                                             | `ProviderConfig`                                                              |
+| `provider_delete`          | `{ id }`                                                                                            | `void` (supprime aussi la clé keyring)                                        |
+| `provider_set_default`     | `{ id }`                                                                                            | `ProviderConfig`                                                              |
+| `provider_set_api_key`     | `{ providerId, apiKey }`                                                                            | `ProviderConfig` (clé jamais renvoyée ; argument masqué dans le DebugPanel)   |
+| `provider_delete_api_key`  | `{ providerId }`                                                                                    | `ProviderConfig`                                                              |
+| `provider_test_connection` | `{ id }`                                                                                            | `ProviderConnectionTest` (GET `/models`, validation des modèles configurés)   |
+| `provider_list_models`     | `{ id }`                                                                                            | `string[]`                                                                    |
+| `provider_generate_text`   | `{ request: ProviderTextRequest }`                                                                  | `ProviderTextResponse` (texte/JSON structuré via `genai`, fallback providers) |
+| `project_set_provider`     | `{ id, providerId }`                                                                                | `Project`                                                                     |
 
 ### Styles, lieux et prompts
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `style_presets_list` / `style_preset_get` | — / `{ id }` | `StylePreset[]` / `StylePreset` |
-| `style_preset_create` / `style_preset_update` / `style_preset_delete` | `{ input }` / `{ id, input }` / `{ id }` | `StylePreset` / `StylePreset` / `void` |
-| `locations_list` | `{ projectId? }` | `Location[]` |
-| `location_create` / `location_update` / `location_delete` | `{ input }` / `{ id, input }` / `{ id }` | `Location` / `Location` / `void` |
-| `prompt_build_image` | `{ input: { projectId, description, stylePresetId?, characterIds?, locationId?, extraInstructions? } }` | `PromptBuildResult` |
+| Commande                                                              | Arguments                                                                                               | Retour                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `style_presets_list` / `style_preset_get`                             | — / `{ id }`                                                                                            | `StylePreset[]` / `StylePreset`        |
+| `style_preset_create` / `style_preset_update` / `style_preset_delete` | `{ input }` / `{ id, input }` / `{ id }`                                                                | `StylePreset` / `StylePreset` / `void` |
+| `locations_list`                                                      | `{ projectId? }`                                                                                        | `Location[]`                           |
+| `location_create` / `location_update` / `location_delete`             | `{ input }` / `{ id, input }` / `{ id }`                                                                | `Location` / `Location` / `void`       |
+| `prompt_build_image`                                                  | `{ input: { projectId, description, stylePresetId?, characterIds?, locationId?, extraInstructions? } }` | `PromptBuildResult`                    |
 
 Les presets intégrés peuvent être modifiés mais pas supprimés (`CONFLICT`).
 
 ### Médias (voix off et images)
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `voice_profiles_list` | `{ projectId? }` | `VoiceProfile[]` |
-| `voice_profile_create` / `voice_profile_update` / `voice_profile_delete` | `{ input }` / `{ id, input }` / `{ id }` | `VoiceProfile` / `VoiceProfile` / `void` |
-| `tts_list_voices` | — | `TtsVoiceOption[]` |
-| `media_synthesize_speech` | `{ input: { projectId?, providerId?, voiceProfileId?, model?, voice?, language?, instructions?, text, responseFormat?, speed? } }` | `TtsSynthesizeResult` (chemin cache, `durationMs`, `cached`, `cacheKey`) |
-| `media_generate_images` | `{ input: { projectId?, providerId?, model?, prompts[], aspectRatio?, resolution?, responseFormat?, inputReferences?[] } }` | `ImageBatchResult` (items `ok/result/error`, cache, fallback) |
+| Commande                                                                 | Arguments                                                                                                                          | Retour                                                                   |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `voice_profiles_list`                                                    | `{ projectId? }`                                                                                                                   | `VoiceProfile[]`                                                         |
+| `voice_profile_create` / `voice_profile_update` / `voice_profile_delete` | `{ input }` / `{ id, input }` / `{ id }`                                                                                           | `VoiceProfile` / `VoiceProfile` / `void`                                 |
+| `tts_list_voices`                                                        | —                                                                                                                                  | `TtsVoiceOption[]`                                                       |
+| `media_synthesize_speech`                                                | `{ input: { projectId?, providerId?, voiceProfileId?, model?, voice?, language?, instructions?, text, responseFormat?, speed? } }` | `TtsSynthesizeResult` (chemin cache, `durationMs`, `cached`, `cacheKey`) |
+| `media_generate_images`                                                  | `{ input: { projectId?, providerId?, model?, prompts[], aspectRatio?, resolution?, responseFormat?, inputReferences?[] } }`        | `ImageBatchResult` (items `ok/result/error`, cache, fallback)            |
 
 Les réponses de médias ne contiennent jamais les octets bruts : uniquement chemins locaux/cache, tailles, durées et métadonnées. Les clés API ne figurent dans aucun retour IPC, événement ou export.
 
@@ -158,82 +171,82 @@ Les réponses de médias ne contiennent jamais les octets bruts : uniquement che
 
 ### Bible de projet
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `project_bible_get` | `{ projectId }` | `ProjectBible` (projet, style, personnages, lieux) |
-| `project_bible_update` | `{ projectId, input: { tone?, era?, palette?, stylePresetId? } }` | `ProjectBible` (prompts rafraîchis) |
-| `characters_list` | `{ projectId }` | `Character[]` |
-| `character_create` / `character_update` / `character_delete` | `{ input }` / `{ id, input }` / `{ id }` | `Character` / `Character` / `void` |
+| Commande                                                     | Arguments                                                         | Retour                                             |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- | -------------------------------------------------- |
+| `project_bible_get`                                          | `{ projectId }`                                                   | `ProjectBible` (projet, style, personnages, lieux) |
+| `project_bible_update`                                       | `{ projectId, input: { tone?, era?, palette?, stylePresetId? } }` | `ProjectBible` (prompts rafraîchis)                |
+| `characters_list`                                            | `{ projectId }`                                                   | `Character[]`                                      |
+| `character_create` / `character_update` / `character_delete` | `{ input }` / `{ id, input }` / `{ id }`                          | `Character` / `Character` / `void`                 |
 
 Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des plans et signalent les images obsolètes.
 
 ### Scénario
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `script_get` | `{ projectId }` | `ScriptManifest` (épisodes → scènes → lignes) |
-| `script_split_text` | `{ input: { projectId, text?, providerId?, model? } }` | `ScriptManifest` (6 épisodes pour 1800 mots, LLM `genai` JSON schema) |
-| `episode_update` | `{ id, input: { title?, summary? } }` | `ScriptManifest` |
-| `episodes_reorder` | `{ projectId, orderedIds[] }` | `ScriptManifest` |
-| `scene_create` / `scene_update` / `scene_delete` | `{ input }` / `{ id, input }` / `{ id }` | `ScriptManifest` |
-| `scenes_reorder` | `{ episodeId, orderedIds[] }` | `ScriptManifest` |
-| `line_create` / `line_update` / `line_delete` | `{ input }` / `{ id, input }` / `{ id }` | `ScriptManifest` |
-| `lines_reorder` | `{ episodeId, orderedIds[] }` | `ScriptManifest` |
-| `line_regenerate` | `{ id, input: { providerId?, model?, instructions? } }` | `ScriptManifest` |
+| Commande                                         | Arguments                                               | Retour                                                                |
+| ------------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------- |
+| `script_get`                                     | `{ projectId }`                                         | `ScriptManifest` (épisodes → scènes → lignes)                         |
+| `script_split_text`                              | `{ input: { projectId, text?, providerId?, model? } }`  | `ScriptManifest` (6 épisodes pour 1800 mots, LLM `genai` JSON schema) |
+| `episode_update`                                 | `{ id, input: { title?, summary? } }`                   | `ScriptManifest`                                                      |
+| `episodes_reorder`                               | `{ projectId, orderedIds[] }`                           | `ScriptManifest`                                                      |
+| `scene_create` / `scene_update` / `scene_delete` | `{ input }` / `{ id, input }` / `{ id }`                | `ScriptManifest`                                                      |
+| `scenes_reorder`                                 | `{ episodeId, orderedIds[] }`                           | `ScriptManifest`                                                      |
+| `line_create` / `line_update` / `line_delete`    | `{ input }` / `{ id, input }` / `{ id }`                | `ScriptManifest`                                                      |
+| `lines_reorder`                                  | `{ episodeId, orderedIds[] }`                           | `ScriptManifest`                                                      |
+| `line_regenerate`                                | `{ id, input: { providerId?, model?, instructions? } }` | `ScriptManifest`                                                      |
 
 ### Storyboard
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `storyboard_get` | `{ episodeId }` | `StoryboardResult` (`shots` avec scène, start/end/duration, prompt, imagePath, needsRegeneration, cropFocusX/Y) |
-| `storyboard_generate` | `{ episodeId }` | `StoryboardResult` (`N = ceil(durée / 3600 ms)`) |
-| `storyboard_update_shot` | `{ shotId, input: { description?, prompt?, cropFocusX?, cropFocusY? } }` | `StoryboardResult` |
-| `storyboard_regenerate_prompt` | `{ shotId }` | `StoryboardResult` |
-| `storyboard_regenerate_image` | `{ shotId, input: { providerId?, model?, inputReferences?, resolution? } }` | `StoryboardResult` (asset image dans `media/img/storyboard/`) |
+| Commande                       | Arguments                                                                   | Retour                                                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `storyboard_get`               | `{ episodeId }`                                                             | `StoryboardResult` (`shots` avec scène, start/end/duration, prompt, imagePath, needsRegeneration, cropFocusX/Y) |
+| `storyboard_generate`          | `{ episodeId }`                                                             | `StoryboardResult` (`N = ceil(durée / 3600 ms)`)                                                                |
+| `storyboard_update_shot`       | `{ shotId, input: { description?, prompt?, cropFocusX?, cropFocusY? } }`    | `StoryboardResult`                                                                                              |
+| `storyboard_regenerate_prompt` | `{ shotId }`                                                                | `StoryboardResult`                                                                                              |
+| `storyboard_regenerate_image`  | `{ shotId, input: { providerId?, model?, inputReferences?, resolution? } }` | `StoryboardResult` (asset image dans `media/img/storyboard/`)                                                   |
 
 ## Commandes implémentées (Phase 4)
 
 ### Voix off
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
+| Commande                 | Arguments                                                                | Retour                                                               |
+| ------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
 | `voice_generate_episode` | `{ episodeId, input: { voiceProfileId?, providerId?, model?, force? } }` | `VoiceGenerationResult` (générées/ignorées/échecs + items + timings) |
-| `voice_get_timings` | `{ episodeId }` | `EpisodeTimings` (`startMs/endMs/durationMs` par ligne) |
+| `voice_get_timings`      | `{ episodeId }`                                                          | `EpisodeTimings` (`startMs/endMs/durationMs` par ligne)              |
 
 ### Bibliothèque de médias
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `media_list` | `{ projectId, kind?, favoritesOnly? }` | `MediaAsset[]` |
-| `media_import_file` | `{ input: { projectId, sourcePath, kind?, episodeId? } }` | `MediaAsset` |
-| `media_delete` | `{ id }` | `void` (`CONFLICT` si référencé) |
-| `media_set_favorite` | `{ id, favorite }` | `MediaAsset` |
-| `media_preview` | `{ id }` | `MediaPreview` (data URL) |
-| `media_replace_shot_image` | `{ shotId, assetId }` | `StoryboardResult` |
-| `media_replace_scene_image` | `{ sceneId, assetId }` | `StoryboardResult` |
+| Commande                    | Arguments                                                 | Retour                           |
+| --------------------------- | --------------------------------------------------------- | -------------------------------- |
+| `media_list`                | `{ projectId, kind?, favoritesOnly? }`                    | `MediaAsset[]`                   |
+| `media_import_file`         | `{ input: { projectId, sourcePath, kind?, episodeId? } }` | `MediaAsset`                     |
+| `media_delete`              | `{ id }`                                                  | `void` (`CONFLICT` si référencé) |
+| `media_set_favorite`        | `{ id, favorite }`                                        | `MediaAsset`                     |
+| `media_preview`             | `{ id }`                                                  | `MediaPreview` (data URL)        |
+| `media_replace_shot_image`  | `{ shotId, assetId }`                                     | `StoryboardResult`               |
+| `media_replace_scene_image` | `{ sceneId, assetId }`                                    | `StoryboardResult`               |
 
 ### Images par lots
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
+| Commande                             | Arguments                                                                                        | Retour                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `storyboard_generate_episode_images` | `{ episodeId, input: { providerId?, model?, resolution?, inputReferences?, shotIds?, force? } }` | `EpisodeImagesResult` (compteurs + items compacts chemins/erreurs) |
 
 ### Bande son
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `soundtrack_get` | `{ episodeId }` | `SoundtrackSettings` (défauts si non configuré) |
-| `soundtrack_update` | `{ episodeId, input: { mode?, assetId?, loopMusic?, ducking?, voiceVolumeDb?, musicVolumeDb?, fadeInMs?, fadeOutMs?, synthFrequencyHz?, synthNoiseLevel? } }` | `SoundtrackSettings` |
-| `soundtrack_import_music` | `{ episodeId, sourcePath, loopMusic? }` | `SoundtrackSettings` |
-| `soundtrack_preview` | `{ episodeId }` | `SoundtrackPreviewResult` (MP3 15 s max + data URL) |
-| `soundtrack_mix` | `{ episodeId }` | `SoundtrackMixResult` (`out/<ep>-mix.wav`, `integratedLufs`, cible -16) |
+| Commande                  | Arguments                                                                                                                                                     | Retour                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `soundtrack_get`          | `{ episodeId }`                                                                                                                                               | `SoundtrackSettings` (défauts si non configuré)                         |
+| `soundtrack_update`       | `{ episodeId, input: { mode?, assetId?, loopMusic?, ducking?, voiceVolumeDb?, musicVolumeDb?, fadeInMs?, fadeOutMs?, synthFrequencyHz?, synthNoiseLevel? } }` | `SoundtrackSettings`                                                    |
+| `soundtrack_import_music` | `{ episodeId, sourcePath, loopMusic? }`                                                                                                                       | `SoundtrackSettings`                                                    |
+| `soundtrack_preview`      | `{ episodeId }`                                                                                                                                               | `SoundtrackPreviewResult` (MP3 15 s max + data URL)                     |
+| `soundtrack_mix`          | `{ episodeId }`                                                                                                                                               | `SoundtrackMixResult` (`out/<ep>-mix.wav`, `integratedLufs`, cible -16) |
 
 ### Revue visuelle
 
-| Commande | Arguments | Retour |
-| --- | --- | --- |
-| `review_update_shot` | `{ shotId, input: { status?, flags?[] } }` | `StoryboardResult` |
-| `review_generate_contact_sheet` | `{ episodeId }` | `ContactSheetResult` (PNG + data URL + cellules + positions manquantes) |
+| Commande                        | Arguments                                  | Retour                                                                  |
+| ------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
+| `review_update_shot`            | `{ shotId, input: { status?, flags?[] } }` | `StoryboardResult`                                                      |
+| `review_generate_contact_sheet` | `{ episodeId }`                            | `ContactSheetResult` (PNG + data URL + cellules + positions manquantes) |
 
 ## Services front
 

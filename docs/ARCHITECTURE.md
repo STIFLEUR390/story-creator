@@ -6,45 +6,45 @@ Application desktop Tauri 2 : front Astro 7 + React 19 + Tailwind/shadcn, backen
 
 ### Frontend (`src/`)
 
-| Chemin | Rôle |
-| --- | --- |
-| `src/pages/` | Routes Astro (`/`, `/settings`). |
-| `src/components/` | UI React (dashboard existant, diagnostic Réglages). |
-| `src/lib/tauri.ts` | `trackedInvoke` / `trackedEmit` : seul point d'appel Tauri, journalisé dans le DebugPanel. |
-| `src/lib/ipc/` | Contrat IPC côté front : types miroir, client et services par domaine (`projects.ts`, `jobs.ts`, `settings.ts`). |
-| `src/hooks/` | Hooks typés consommant les services IPC (`use-projects`, `use-jobs`, `use-binaries-diagnostic`, `use-providers`, `use-style-presets`, `use-voice-profiles`). |
+| Chemin             | Rôle                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/pages/`       | Routes Astro (`/`, `/settings`).                                                                                                                             |
+| `src/components/`  | UI React (dashboard existant, diagnostic Réglages).                                                                                                          |
+| `src/lib/tauri.ts` | `trackedInvoke` / `trackedEmit` : seul point d'appel Tauri, journalisé dans le DebugPanel.                                                                   |
+| `src/lib/ipc/`     | Contrat IPC côté front : types miroir, client et services par domaine (`projects.ts`, `jobs.ts`, `settings.ts`).                                             |
+| `src/hooks/`       | Hooks typés consommant les services IPC (`use-projects`, `use-jobs`, `use-binaries-diagnostic`, `use-providers`, `use-style-presets`, `use-voice-profiles`). |
 
 Règle : aucun composant n'appelle `invoke` directement ; il passe par un service de `src/lib/ipc/`.
 
 ### Backend Rust (`src-tauri/src/`)
 
-| Module | Rôle |
-| --- | --- |
-| `lib.rs` | Démarrage Tauri : ouverture DB/migrations, montage `AppState`, reprise des jobs, enregistrement des commandes. |
-| `state.rs` | `AppState` partagé : connexion SQLite (`Arc<Mutex<Connection>>`), chemins de stockage, `JobManager`, client HTTP `reqwest`. |
-| `db.rs` | Ouverture SQLite, `PRAGMA foreign_keys`, migrations versionnées (`user_version`), seed initial. |
-| `seed.rs` | Seed unique et idempotent des providers (FreeLLMAPI priorité 10, OpenRouter priorité 20), styles, plateformes et voix françaises. |
-| `storage.rs` | Projets, arborescence projet, manifeste JSON, export/import zip, nettoyage des orphelins, settings clé/valeur, chemins de cache. |
-| `jobs.rs` | File de jobs persistante, pool de workers, progression, logs, annulation, retry, reprise au démarrage. |
-| `binaries.rs` | Résolution et diagnostic des sidecars ffmpeg/ffprobe (versions, encodeurs H.264) et mesure de durée audio ffprobe. |
-| `secrets.rs` | Clés API dans le keyring OS + fallback `STORY_CREATOR_API_KEY_<ID>` en développement, sans cache. |
-| `providers.rs` | Profils OpenAI-like, test de connexion/validation des modèles, texte via `genai` + `ServiceTargetResolver`, fallback par priorité. |
-| `presets.rs` | CRUD styles, lieux, profils de voix ; catalogue de voix TTS françaises. |
-| `prompts.rs` | Constructeur de prompt d'image cohérent (style + ton/époque/palette + personnages + lieux + contraintes), hash de prompt et rafraîchissement des prompts du storyboard. |
-| `bible.rs` | Bible de projet (ton, époque, palette, style), CRUD personnages ; mutations => prompts rafraîchis + manifeste synchronisé. |
-| `script.rs` | Découpage LLM via `genai` (JSON schema épisodes/scènes/lignes) et édition manuelle (CRUD, réordonnancement, regénération de ligne). |
-| `storyboard.rs` | Calcul `N = ceil(durée/3,6 s)`, répartition par scène, prompts par image, édition/regénération prompt & image, focus 9:16, détection des images obsolètes. |
-| `images.rs` | Génération d'images `/images` (OpenRouter) et `/images/generations` (OpenAI-compatible), cache, retries/backoff, concurrence 3. |
-| `tts.rs` | Synthèse `/audio/speech`, cache `cache/tts` par hash, durée exacte ffprobe, fallback providers. |
-| `voice.rs` | Orchestration voix off ligne par ligne (`<ep>-<NN>.wav`), cache/reprise par signature, timings sous-titres. |
-| `library.rs` | Bibliothèque médias locale : import, favoris, aperçu, suppression sûre, remplacement d'image de plan/scène. |
-| `production.rs` | Génération d'images du storyboard par lots de 3, noms canoniques `<ep>-<NN>.png`, reprise des manquantes, timeout/retries. |
-| `soundtrack.rs` | Nappe synthétique ffmpeg (drone + bruit rose filtré), musique importée boucle/coupure, ducking, loudnorm deux passes -16 LUFS, aperçu/mix. |
-| `review.rs` | Planche contact ffmpeg par épisode (grille + mapping cellules) et statuts/marqueurs de revue visuelle. |
-| `ai_http.rs` | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx). |
-| `models.rs` | Types serde partagés (`Project`, `Job`, `ProviderConfig`, `StylePreset`, `TtsSynthesizeResult`, etc.). |
-| `error.rs` | `ApiError { code, message }` sérialisable pour toutes les commandes. |
-| `commands/` | Commandes Tauri par domaine (`projects`, `jobs`, `settings`, `providers`, `styles`, `media`) avec validation des entrées. |
+| Module          | Rôle                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`        | Démarrage Tauri : ouverture DB/migrations, montage `AppState`, reprise des jobs, enregistrement des commandes.                                                          |
+| `state.rs`      | `AppState` partagé : connexion SQLite (`Arc<Mutex<Connection>>`), chemins de stockage, `JobManager`, client HTTP `reqwest`.                                             |
+| `db.rs`         | Ouverture SQLite, `PRAGMA foreign_keys`, migrations versionnées (`user_version`), seed initial.                                                                         |
+| `seed.rs`       | Seed unique et idempotent des providers (FreeLLMAPI priorité 10, OpenRouter priorité 20), styles, plateformes et voix françaises.                                       |
+| `storage.rs`    | Projets, arborescence projet, manifeste JSON, export/import zip, nettoyage des orphelins, settings clé/valeur, chemins de cache.                                        |
+| `jobs.rs`       | File de jobs persistante, pool de workers, progression, logs, annulation, retry, reprise au démarrage.                                                                  |
+| `binaries.rs`   | Résolution et diagnostic des sidecars ffmpeg/ffprobe (versions, encodeurs H.264) et mesure de durée audio ffprobe.                                                      |
+| `secrets.rs`    | Clés API dans le keyring OS + fallback `STORY_CREATOR_API_KEY_<ID>` en développement, sans cache.                                                                       |
+| `providers.rs`  | Profils OpenAI-like, test de connexion/validation des modèles, texte via `genai` + `ServiceTargetResolver`, fallback par priorité.                                      |
+| `presets.rs`    | CRUD styles, lieux, profils de voix ; catalogue de voix TTS françaises.                                                                                                 |
+| `prompts.rs`    | Constructeur de prompt d'image cohérent (style + ton/époque/palette + personnages + lieux + contraintes), hash de prompt et rafraîchissement des prompts du storyboard. |
+| `bible.rs`      | Bible de projet (ton, époque, palette, style), CRUD personnages ; mutations => prompts rafraîchis + manifeste synchronisé.                                              |
+| `script.rs`     | Découpage LLM via `genai` (JSON schema épisodes/scènes/lignes) et édition manuelle (CRUD, réordonnancement, regénération de ligne).                                     |
+| `storyboard.rs` | Calcul `N = ceil(durée/3,6 s)`, répartition par scène, prompts par image, édition/regénération prompt & image, focus 9:16, détection des images obsolètes.              |
+| `images.rs`     | Génération d'images `/images` (OpenRouter) et `/images/generations` (OpenAI-compatible), cache, retries/backoff, concurrence 3.                                         |
+| `tts.rs`        | Synthèse `/audio/speech`, cache `cache/tts` par hash, durée exacte ffprobe, fallback providers.                                                                         |
+| `voice.rs`      | Orchestration voix off ligne par ligne (`<ep>-<NN>.wav`), cache/reprise par signature, timings sous-titres.                                                             |
+| `library.rs`    | Bibliothèque médias locale : import, favoris, aperçu, suppression sûre, remplacement d'image de plan/scène.                                                             |
+| `production.rs` | Génération d'images du storyboard par lots de 3, noms canoniques `<ep>-<NN>.png`, reprise des manquantes, timeout/retries.                                              |
+| `soundtrack.rs` | Nappe synthétique ffmpeg (drone + bruit rose filtré), musique importée boucle/coupure, ducking, loudnorm deux passes -16 LUFS, aperçu/mix.                              |
+| `review.rs`     | Planche contact ffmpeg par épisode (grille + mapping cellules) et statuts/marqueurs de revue visuelle.                                                                  |
+| `ai_http.rs`    | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx).                                                                                |
+| `models.rs`     | Types serde partagés (`Project`, `Job`, `ProviderConfig`, `StylePreset`, `TtsSynthesizeResult`, etc.).                                                                  |
+| `error.rs`      | `ApiError { code, message }` sérialisable pour toutes les commandes.                                                                                                    |
+| `commands/`     | Commandes Tauri par domaine (`projects`, `jobs`, `settings`, `providers`, `styles`, `media`) avec validation des entrées.                                               |
 
 Domaines IPC : `projects`, `providers`, `styles`, `media`, `settings` sont implémentés ; `script`, `storyboard`, `render` arrivent aux phases suivantes (`docs/IPC.md`).
 
@@ -144,20 +144,20 @@ projects 1──N episodes 1──N scenes 1──N lines
 settings (clé/valeur globale)
 ```
 
-| Entité | Rôle | Points clés |
-| --- | --- | --- |
-| `projects` | Projet narratif | `language` (défaut `fr`), `source_text`, références style/plateforme/voix. |
-| `episodes` | Épisodes d'un projet | numéro unique par projet, titre, résumé, durée estimée. |
-| `scenes` | Scènes d'un épisode | position, description, `image_prompt`. |
-| `lines` | Lignes de narration | texte, position, scène, personnage, asset audio, durée exacte. |
-| `characters` | Personnages / bible projet | description et marqueurs visuels réutilisés dans les prompts. |
-| `style_presets` | Presets narratifs/visuels | `prompt_prefix`, `prompt_suffix`, builtin. |
-| `platform_presets` | Presets plateformes | format, fps, durées min/max, safe zones et métadonnées JSON. |
-| `assets` | Médias du projet | type, chemin relatif, mime, taille, durée, dimensions, hash, métadonnées. |
-| `voice_profiles` | Profils de voix off | fournisseur, modèle, voix, langue, instructions, paramètres JSON. |
-| `provider_configs` | Fournisseurs OpenAI-like | nom, `base_url`, modèles/capacités JSON, défaut. **Jamais de clé API.** |
-| `jobs` / `job_logs` | File de tâches longues | type, état, progression, payload/résultat JSON, erreur, logs horodatés. |
-| `settings` | Réglages globaux clé/valeur | ex. `ffmpeg_path`, `ffprobe_path`. |
+| Entité              | Rôle                        | Points clés                                                                |
+| ------------------- | --------------------------- | -------------------------------------------------------------------------- |
+| `projects`          | Projet narratif             | `language` (défaut `fr`), `source_text`, références style/plateforme/voix. |
+| `episodes`          | Épisodes d'un projet        | numéro unique par projet, titre, résumé, durée estimée.                    |
+| `scenes`            | Scènes d'un épisode         | position, description, `image_prompt`.                                     |
+| `lines`             | Lignes de narration         | texte, position, scène, personnage, asset audio, durée exacte.             |
+| `characters`        | Personnages / bible projet  | description et marqueurs visuels réutilisés dans les prompts.              |
+| `style_presets`     | Presets narratifs/visuels   | `prompt_prefix`, `prompt_suffix`, builtin.                                 |
+| `platform_presets`  | Presets plateformes         | format, fps, durées min/max, safe zones et métadonnées JSON.               |
+| `assets`            | Médias du projet            | type, chemin relatif, mime, taille, durée, dimensions, hash, métadonnées.  |
+| `voice_profiles`    | Profils de voix off         | fournisseur, modèle, voix, langue, instructions, paramètres JSON.          |
+| `provider_configs`  | Fournisseurs OpenAI-like    | nom, `base_url`, modèles/capacités JSON, défaut. **Jamais de clé API.**    |
+| `jobs` / `job_logs` | File de tâches longues      | type, état, progression, payload/résultat JSON, erreur, logs horodatés.    |
+| `settings`          | Réglages globaux clé/valeur | ex. `ffmpeg_path`, `ffprobe_path`.                                         |
 
 ## 4. Flux applicatif : projet → scénario → voix/images → montage → rendu
 
@@ -199,7 +199,7 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 - **Texte** : crate `genai` avec `ServiceTargetResolver` qui redirige chaque appel vers l'endpoint OpenAI-compatible du profil (adaptateur `OpenAI`), avec clé lue au moment de l'appel. Support des sorties structurées JSON via `JsonSchemaSpec` et fallback automatique sur le provider suivant en cas d'échec.
 - **Clés API** : `secrets.rs` utilise le keyring OS (service `story-creator`, entrée = id provider). Fallback dev : `STORY_CREATOR_API_KEY_<ID_PROVIDER>` (non alphanumériques → `_`). Aucun cache ; suppression keyring effective immédiatement. Les réponses IPC n'exposent que `hasApiKey`/`apiKeySource` ; le front masque les champs sensibles dans le DebugPanel.
 - **Images** : adaptateur OpenRouter `POST /images` (`aspect_ratio`, `resolution`, `response_format`, `input_references`) et adaptateur standard `POST /images/generations` (`size`, `response_format`, champ `image` pour les références). Lot jusqu'à 50 prompts, concurrence 3, retries/backoff sur 408/425/429/5xx et erreurs réseau, pas de retry sur 402, timeout 180 s, sauvegarde immédiate dans `cache/img` (projet ou app data), réutilisation du cache par hash (reprise des échecs).
-- **Voix off** : profils `voice_profiles` seedés en français (ElevenLabs, Gemini TTS, Azure MAI-Voice) + catalogue `tts_list_voices`. `POST /audio/speech` avec `model`, `input`, `voice`, `response_format` (`mp3`/`wav`/`pcm`/`opus`/`aac`/`flac`), `instructions`, `speed` ; cache `cache/tts` par hash texte+modèle+voix+paramètres ; durée exacte via ffprobe (traitement `s16le` pour `pcm`).
+- **Voix off** : profils `voice_profiles` seedés en français pour FreeLLMAPI (`model: "auto"`, voix OpenAI `nova`/`alloy`/`shimmer` traduites par le routeur) + catalogue `tts_list_voices`. `POST /audio/speech` avec `model`, `input`, `voice`, `response_format` (`mp3`/`wav`/`pcm`/`opus`/`aac`/`flac`), `instructions`, `speed` ; cache `cache/tts` par hash texte+modèle+voix+paramètres ; durée exacte via ffprobe (traitement `s16le` pour `pcm`).
 - **Styles et cohérence** : 5 presets de styles intégrés (préfixe de style + suffixe anti-anachronisme/filigrane), CRUD styles/lieux, constructeur de prompt qui concatène de façon déterministe style + scène + fiches personnages + lieu + contraintes verticales 9:16 + suffixe.
 
 ## 7bis. Bible, scénario et storyboard (Phase 3)

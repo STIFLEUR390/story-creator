@@ -201,11 +201,10 @@ pub fn import_media_file(
             "Type de média non supporté (images PNG/JPEG/WebP/GIF, audio WAV/MP3/OGG/FLAC/M4A)",
         ));
     };
-    let requested_kind =
-        input
-            .kind
-            .as_deref()
-            .map(|value| if value == "music" { "audio" } else { value });
+    let requested_kind = input
+        .kind
+        .as_deref()
+        .map(|value| if value == "music" { "audio" } else { value });
     if let Some(kind) = requested_kind {
         if !matches!(kind, "image" | "audio") {
             return Err(ApiError::validation(
