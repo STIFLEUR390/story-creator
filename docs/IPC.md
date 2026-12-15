@@ -13,17 +13,18 @@ Les erreurs ont toujours la forme :
 
 ## Domaines
 
-| Domaine                                                       | Préfixe commandes                                                                              | Phase          |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------- |
-| projets / stockage                                            | `project*`, `projects_*`                                                                       | 1 (implémenté) |
-| jobs                                                          | `job*`, `jobs_*`                                                                               | 1 (implémenté) |
-| réglages / binaires                                           | `settings_*`                                                                                   | 1 (implémenté) |
-| fournisseurs                                                  | `provider*`, `providers_*`                                                                     | 2 (implémenté) |
-| styles / prompts                                              | `style_preset_*`, `location_*`, `prompt_build_image`                                           | 2 (implémenté) |
-| médias (images, TTS, voix)                                    | `media_*`, `voice_profile_*`, `tts_list_voices`                                                | 2 (implémenté) |
-| bible / scénario / storyboard                                 | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*` | 3 (implémenté) |
-| production média (voix, bibliothèque, lots, bande son, revue) | `voice_*`, `media_*`, `storyboard_generate_episode_images`, `soundtrack_*`, `review_*`         | 4 (implémenté) |
-| rendu                                                         | `render_*`                                                                                     | 5 (planifié)   |
+| Domaine                                                       | Préfixe commandes                                                                                 | Phase          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------- |
+| projets / stockage                                            | `project*`, `projects_*`                                                                          | 1 (implémenté) |
+| jobs                                                          | `job*`, `jobs_*`                                                                                  | 1 (implémenté) |
+| réglages / binaires                                           | `settings_*`                                                                                      | 1 (implémenté) |
+| fournisseurs                                                  | `provider*`, `providers_*`                                                                        | 2 (implémenté) |
+| styles / prompts                                              | `style_preset_*`, `location_*`, `prompt_build_image`                                              | 2 (implémenté) |
+| médias (images, TTS, voix)                                    | `media_*`, `voice_profile_*`, `tts_list_voices`                                                   | 2 (implémenté) |
+| bible / scénario / storyboard                                 | `project_bible_*`, `character_*`, `script_*`, `episode_*`, `scene_*`, `line_*`, `storyboard_*`    | 3 (implémenté) |
+| production média (voix, bibliothèque, lots, bande son, revue) | `voice_*`, `media_*`, `storyboard_generate_episode_images`, `soundtrack_*`, `review_*`            | 4 (implémenté) |
+| sous-titres / animations / plateformes                        | `subtitle_*`, `subtitles_generate`, `animation_presets_list`, `platform_*`, `project_animation_*` | 5 (implémenté) |
+| rendu & QA                                                    | `render_*`                                                                                        | 5 (implémenté) |
 
 ## Types
 
@@ -248,6 +249,34 @@ Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des
 | `review_update_shot`            | `{ shotId, input: { status?, flags?[] } }` | `StoryboardResult`                                                      |
 | `review_generate_contact_sheet` | `{ episodeId }`                            | `ContactSheetResult` (PNG + data URL + cellules + positions manquantes) |
 
+## Commandes implémentées (Phase 5)
+
+### Plateformes & animations
+
+| Commande                                        | Arguments                                                                                              | Retour                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `platform_presets_list` / `platform_preset_get` | — / `{ id }`                                                                                           | `PlatformPreset[]` / `PlatformPreset`          |
+| `animation_presets_list`                        | —                                                                                                      | `AnimationPreset[]`                            |
+| `project_animation_get`                         | `{ projectId }`                                                                                        | `ProjectAnimation` (preset + scènes/overrides) |
+| `project_animation_update`                      | `{ projectId, input: { animationPresetId?, scenes?: [{ sceneId, motionStyle?, transitionStyle? }] } }` | `ProjectAnimation`                             |
+
+### Sous-titres
+
+| Commande                                       | Arguments                                                                                                                                                     | Retour                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `subtitle_style_get` / `subtitle_style_update` | `{ projectId }` / `{ projectId, input: { fontName?, fontSize?, outline?, marginV?, bold?, primaryColor?, outlineColor?, alignment?, maxChars?, maxLines? } }` | `SubtitleStyle`                                              |
+| `subtitle_fonts_list`                          | —                                                                                                                                                             | `string[]`                                                   |
+| `subtitles_generate`                           | `{ episodeId, platformPresetId? }`                                                                                                                            | `SubtitleResult` (ASS `out/<ep>-<slug>.ass`, events/timings) |
+
+### Rendu & QA
+
+| Commande          | Arguments                                                         | Retour                                                 |
+| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------ |
+| `render_start`    | `{ input: { episodeId, platformPresetIds?, includeSubtitles? } }` | `Job` (kind `render`, progression via `job://updated`) |
+| `render_validate` | `{ episodeId, platformPresetId }`                                 | `RenderQaReport`                                       |
+
+Le résultat du job `render` contient `RenderBatchResult` : `outputs` (`out/<ep>-<slug>.mp4`, metadata JSON, probe et QA), `errors` par plateforme.
+
 ## Services front
 
 - `src/lib/ipc/projects.ts` : `listProjects`, `getProject`, `createProject`, `updateProject`, `deleteProject`, `duplicateProject`, `exportProjectZip`, `importProjectZip`, `cleanupProjectOrphans`, `setProjectProvider`.
@@ -258,10 +287,11 @@ Les mutations de personnages/lieux/bible/style recalculent les `prompt_hash` des
 - `src/lib/ipc/media.ts` : profils de voix, catalogue TTS, synthèse vocale, génération d'images.
 - `src/lib/ipc/bible.ts`, `script.ts`, `storyboard.ts` : bible/personnages, scénario, storyboard.
 - `src/lib/ipc/library.ts`, `voice.ts`, `production.ts`, `review.ts`, `soundtrack.ts` : médias, voix off, lots d'images, revue, bande son.
-- Hooks : `useProjects`, `useJobs` (rafraîchit sur les événements), `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`.
+- `src/lib/ipc/platform.ts`, `subtitles.ts`, `render.ts` : plateformes/animations, sous-titres, rendu/QA.
+- Hooks : `useProjects`, `useJobs`, `useBinariesDiagnostic`, `useProviders`, `useStylePresets`, `useVoiceProfiles`, `useProjectBible`, `useScriptEditor`, `useStoryboard`, `useMediaLibrary`, `useVoiceProduction`, `useSoundtrack`, `usePlatforms`, `useProjectAnimation`, `useSubtitleStyle`, `useRender`.
 
 ## Tests
 
-- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (52 tests + 1 smoke ignoré) couvre migrations, stockage/export/import, validation, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM 1800 mots → 6 épisodes, édition/réordonnancement, storyboard, voix off (fichiers canoniques, cache, reprise ciblée), bibliothèque (import local, favoris, suppression sûre, remplacement), 20 images par lots de 3 avec reprise des manquantes et retry après timeout, mixage 3 épisodes à -16 LUFS (nappe/musique/ducking), planche contact et revue visuelle.
+- Rust : `cargo test --manifest-path src-tauri/Cargo.toml` (57 tests + 4 smoke réseaux ignorés) couvre migrations, stockage/export/import, validation, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage LLM, édition/réordonnancement, storyboard, voix off, bibliothèque, lots d'images, mixage audio, revue, presets plateformes/animations, sous-titres ASS/safe zones et rendu de 4 variantes 1080×1920 avec QA ffprobe/frames.
 - Front : `bun run typecheck` vérifie le miroir des types ; `bun run lint` et `bun run build`.
 - Les appels passent par `trackedInvoke`, donc chaque commande et son résultat/erreur sont visibles dans le DebugPanel (onglet Runtime) ; les champs sensibles (`apiKey`, `password`, `secret`, `token`, `authorization`) sont remplacés par `[REDACTED]`.

@@ -1,0 +1,723 @@
+use std::path::Path;
+use std::process::Command;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::binaries::{self, BinaryKind};
+use crate::error::{ApiError, ApiResult};
+use crate::jobs::JobContext;
+use crate::models::{PlatformPreset, RenderBatchResult, RenderError, RenderInput, RenderOutput};
+use crate::platform;
+use crate::qa;
+use crate::soundtrack;
+use crate::storage::{self, StoragePaths};
+use crate::subtitles;
+
+const TRANSITION_SECONDS: f64 = 0.35;
+
+fn escape_number(value: f64) -> String {
+    format!("{value:.4}")
+}
+
+fn motion_filter(
+    style: &str,
+    width: i64,
+    height: i64,
+    fps: i64,
+    frames: i64,
+    focus_x: f64,
+    focus_y: f64,
+) -> String {
+    let frames = frames.max(1);
+    match style {
+        "static" => format!(
+            "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-{width})*{focus_x:.4}:(ih-{height})*{focus_y:.4},fps={fps},setsar=1,format=yuv420p"
+        ),
+        "zoom_out" => format!(
+            "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-{width})*{focus_x:.4}:(ih-{height})*{focus_y:.4},zoompan=z='max(1.12-0.0012*on,1.0)':x='iw*{focus_x:.4}-(iw/zoom/2)':y='ih*{focus_y:.4}-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},setsar=1,format=yuv420p"
+        ),
+        "pan_left" | "pan_right" | "parallax" => {
+            let pan = match style {
+                "pan_right" => format!("min(iw-iw/zoom,(iw-iw/zoom)*on/{frames})"),
+                "parallax" => format!("max(0,min(iw-iw/zoom,(iw-iw/zoom)*(0.5+0.25*sin(on/30))))"),
+                _ => format!("max(0,(iw-iw/zoom)*(1-on/{frames}))"),
+            };
+            format!(
+                "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-{width})*{focus_x:.4}:(ih-{height})*{focus_y:.4},zoompan=z='1.08':x='{pan}':y='(ih-ih/zoom)/2':d=1:s={width}x{height}:fps={fps},setsar=1,format=yuv420p"
+            )
+        }
+        _ => format!(
+            "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}:(iw-{width})*{focus_x:.4}:(ih-{height})*{focus_y:.4},zoompan=z='min(1.0+0.0012*on,1.12)':x='iw*{focus_x:.4}-(iw/zoom/2)':y='ih*{focus_y:.4}-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},setsar=1,format=yuv420p"
+        ),
+    }
+}
+
+fn select_encoder(connection: &Connection) -> ApiResult<String> {
+    let diagnostic = binaries::diagnose(connection);
+    if diagnostic.hardware_encoders.libx264 {
+        Ok("libx264".to_string())
+    } else if diagnostic.hardware_encoders.libopenh264 {
+        Ok("libopenh264".to_string())
+    } else {
+        Err(ApiError::new(
+            "FFMPEG_ENCODER_MISSING",
+            "Aucun encodeur H.264 disponible (libx264/libopenh264)",
+        ))
+    }
+}
+
+fn platform_ids_for_render(
+    connection: &Connection,
+    project_id: &str,
+    requested: Option<Vec<String>>,
+) -> ApiResult<Vec<PlatformPreset>> {
+    if let Some(ids) = requested {
+        if !ids.is_empty() {
+            let mut platforms = Vec::new();
+            for id in ids {
+                platforms.push(platform::get_platform(connection, &id)?);
+            }
+            return Ok(platforms);
+        }
+    }
+    let project = storage::get_project(connection, project_id)?;
+    if let Some(platform_id) = project.platform_preset_id.as_deref() {
+        return Ok(vec![platform::get_platform(connection, platform_id)?]);
+    }
+    Ok(vec![platform::get_platform(connection, "platform-tiktok")?])
+}
+
+fn scene_animation(
+    connection: &Connection,
+    scene_id: Option<&str>,
+    fallback: &crate::models::AnimationPreset,
+) -> (String, String) {
+    if let Some(scene_id) = scene_id {
+        if let Ok(Some((motion, transition))) = connection
+            .query_row(
+                "SELECT motion_style, transition_style FROM scenes WHERE id = ?1",
+                params![scene_id],
+                |row| Ok(Some((row.get::<_, String>(0)?, row.get::<_, String>(1)?))),
+            )
+            .optional()
+            .map(|value| value.flatten())
+        {
+            return (
+                if motion == "auto" {
+                    fallback.motion_style.clone()
+                } else {
+                    motion
+                },
+                if transition == "auto" {
+                    fallback.transition_style.clone()
+                } else {
+                    transition
+                },
+            );
+        }
+    }
+    (
+        fallback.motion_style.clone(),
+        fallback.transition_style.clone(),
+    )
+}
+
+fn write_metadata(
+    paths: &StoragePaths,
+    project_id: &str,
+    platform: &PlatformPreset,
+    episode_number: i64,
+    output_relative: &str,
+    subtitle_relative: Option<&str>,
+) -> ApiResult<String> {
+    let relative_path = format!("out/{episode_number:02}-{}.metadata.json", platform.slug);
+    let path = paths.project_dir(project_id).join(&relative_path);
+    let content = json!({
+        "platformId": platform.id,
+        "platformSlug": platform.slug,
+        "platformName": platform.name,
+        "metadata": platform.metadata,
+        "safeZones": platform.safe_zones,
+        "video": output_relative,
+        "subtitles": subtitle_relative,
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&content)?)?;
+    Ok(relative_path)
+}
+
+fn render_one(
+    connection: &Connection,
+    paths: &StoragePaths,
+    project_id: &str,
+    episode_id: &str,
+    platform: &PlatformPreset,
+    animation: &crate::models::AnimationPreset,
+    include_subtitles: bool,
+) -> ApiResult<RenderOutput> {
+    let storyboard = crate::storyboard::get_storyboard(connection, episode_id)?;
+    if storyboard.shots.is_empty() {
+        return Err(ApiError::validation(
+            "Aucun storyboard : générez le storyboard et ses images",
+        ));
+    }
+    let project_dir = paths.project_dir(project_id);
+    let mut shots = Vec::new();
+    for shot in &storyboard.shots {
+        let Some(relative) = shot.image_path.as_deref() else {
+            return Err(ApiError::validation(format!(
+                "Image manquante pour le plan {} : générez les images",
+                shot.position
+            )));
+        };
+        let path = project_dir.join(relative);
+        if !path.is_file() {
+            return Err(ApiError::validation(format!(
+                "Fichier image manquant pour le plan {} : {relative}",
+                shot.position
+            )));
+        }
+        shots.push((shot.clone(), path));
+    }
+    let episode_number: i64 = connection.query_row(
+        "SELECT number FROM episodes WHERE id = ?1",
+        params![episode_id],
+        |row| row.get(0),
+    )?;
+    let mix = soundtrack::mix_episode(connection, paths, episode_id)?;
+    let duration_s = mix.duration_ms as f64 / 1000.0;
+    if duration_s <= 0.5 {
+        return Err(ApiError::validation(
+            "Durée audio trop courte pour rendre une vidéo",
+        ));
+    }
+    let subtitle = if include_subtitles {
+        Some(subtitles::generate_subtitles(
+            connection,
+            paths,
+            episode_id,
+            Some(&platform.id),
+        )?)
+    } else {
+        None
+    };
+    let ffmpeg = binaries::tool_path(connection, BinaryKind::Ffmpeg)?;
+    let out_dir = project_dir.join("out");
+    std::fs::create_dir_all(&out_dir)?;
+    let relative_output = format!("out/{episode_number:02}-{}.mp4", platform.slug);
+    let output_path = project_dir.join(&relative_output);
+    if output_path.exists() {
+        let _ = std::fs::remove_file(&output_path);
+    }
+
+    let shot_sum: f64 = shots
+        .iter()
+        .map(|(shot, _)| shot.duration_ms as f64 / 1000.0)
+        .sum();
+    let scale = if shot_sum > 0.0 {
+        duration_s / shot_sum
+    } else {
+        1.0
+    };
+    let shot_count = shots.len();
+    let min_shot = shots
+        .iter()
+        .map(|(shot, _)| shot.duration_ms as f64 / 1000.0 * scale)
+        .fold(f64::INFINITY, f64::min);
+    let transition = TRANSITION_SECONDS.min((min_shot * 0.45).max(0.05));
+    let mut args: Vec<String> = vec![
+        "-y".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+    ];
+    // Each image input looped for its segment; the last segment has no transition tail.
+    let mut segment_durations = Vec::new();
+    for (index, (shot, image)) in shots.iter().enumerate() {
+        let shot_duration = (shot.duration_ms as f64 / 1000.0) * scale;
+        let segment_duration = if index + 1 == shot_count {
+            shot_duration
+        } else {
+            shot_duration + transition
+        };
+        segment_durations.push(segment_duration);
+        args.push("-loop".to_string());
+        args.push("1".to_string());
+        args.push("-framerate".to_string());
+        args.push(platform.fps.to_string());
+        args.push("-t".to_string());
+        args.push(escape_number(segment_duration));
+        args.push("-i".to_string());
+        args.push(image.to_string_lossy().to_string());
+    }
+    let audio_index = shot_count;
+    args.push("-i".to_string());
+    args.push(
+        project_dir
+            .join(&mix.relative_path)
+            .to_string_lossy()
+            .to_string(),
+    );
+
+    let mut filters = Vec::new();
+    for (index, (shot, _)) in shots.iter().enumerate() {
+        let (motion, _transition) =
+            scene_animation(connection, shot.scene_id.as_deref(), animation);
+        let frames = (segment_durations[index] * platform.fps as f64).round() as i64;
+        filters.push(format!(
+            "[{index}:v]{}[v{index}]",
+            motion_filter(
+                &motion,
+                platform.width,
+                platform.height,
+                platform.fps,
+                frames,
+                shot.crop_focus_x.clamp(0.0, 1.0),
+                shot.crop_focus_y.clamp(0.0, 1.0),
+            )
+        ));
+    }
+    let mut last_label = "v0".to_string();
+    let mut offset = 0.0;
+    for index in 0..shot_count.saturating_sub(1) {
+        let (_, transition_style) = scene_animation(
+            connection,
+            shots[index + 1].0.scene_id.as_deref(),
+            animation,
+        );
+        offset += segment_durations[index] - transition;
+        let next_label = format!("x{}", index + 1);
+        filters.push(format!(
+            "[{last_label}][v{}]xfade=transition={}:duration={}:offset={}[{}]",
+            index + 1,
+            if transition_style == "auto" {
+                animation.transition_style.as_str()
+            } else {
+                transition_style.as_str()
+            },
+            escape_number(transition),
+            escape_number(offset.max(0.0)),
+            next_label
+        ));
+        last_label = next_label;
+    }
+    let mut video_label = last_label;
+    if let Some(subtitle) = &subtitle {
+        filters.push(format!(
+            "[{video_label}]ass=filename={}[vsub]",
+            Path::new(&subtitle.relative_path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("subtitles.ass")
+        ));
+        video_label = "vsub".to_string();
+    }
+    filters.push(format!(
+        "[{video_label}]fps={},setsar=1,format=yuv420p[vout]",
+        platform.fps
+    ));
+    args.push("-filter_complex".to_string());
+    args.push(filters.join(";"));
+    args.push("-map".to_string());
+    args.push("[vout]".to_string());
+    args.push("-map".to_string());
+    args.push(format!("{audio_index}:a"));
+    args.push("-t".to_string());
+    args.push(escape_number(duration_s));
+    let encoder = select_encoder(connection)?;
+    args.push("-c:v".to_string());
+    args.push(encoder.clone());
+    if encoder == "libx264" {
+        args.push("-preset".to_string());
+        args.push("veryfast".to_string());
+    }
+    args.push("-b:v".to_string());
+    args.push(format!("{}k", platform.bitrate_kbps));
+    args.push("-maxrate".to_string());
+    args.push(format!("{}k", platform.bitrate_kbps));
+    args.push("-bufsize".to_string());
+    args.push(format!("{}k", platform.bitrate_kbps * 2));
+    args.push("-pix_fmt".to_string());
+    args.push("yuv420p".to_string());
+    args.push("-c:a".to_string());
+    args.push(platform.audio_codec.clone());
+    args.push("-ar".to_string());
+    args.push(platform.audio_sample_rate.to_string());
+    args.push("-b:a".to_string());
+    args.push("192k".to_string());
+    args.push("-ar".to_string());
+    args.push(platform.audio_sample_rate.to_string());
+    args.push("-ac".to_string());
+    args.push("2".to_string());
+    if platform.faststart {
+        args.push("-movflags".to_string());
+        args.push("+faststart".to_string());
+    }
+    args.push(output_path.to_string_lossy().to_string());
+
+    let output = Command::new(&ffmpeg)
+        .args(&args)
+        .current_dir(&out_dir)
+        .output()
+        .map_err(|error| ApiError::new("FFMPEG_ERROR", format!("Rendu ffmpeg: {error}")))?;
+    if !output.status.success() {
+        return Err(ApiError::new(
+            "FFMPEG_ERROR",
+            format!(
+                "Rendu ffmpeg échoué: {}",
+                String::from_utf8_lossy(&output.stderr)
+                    .chars()
+                    .take(1200)
+                    .collect::<String>()
+            ),
+        ));
+    }
+    let qa_report = qa::validate_render(
+        connection,
+        paths,
+        episode_id,
+        &platform.id,
+        &output_path,
+        subtitle.as_ref(),
+    )?;
+    let metadata_path = write_metadata(
+        paths,
+        project_id,
+        platform,
+        episode_number,
+        &relative_output,
+        subtitle
+            .as_ref()
+            .map(|subtitle| subtitle.relative_path.as_str()),
+    )?;
+    Ok(RenderOutput {
+        episode_id: episode_id.to_string(),
+        platform_id: platform.id.clone(),
+        platform_slug: platform.slug.clone(),
+        platform_name: platform.name.clone(),
+        path: output_path.to_string_lossy().to_string(),
+        relative_path: relative_output,
+        metadata_path,
+        width: platform.width,
+        height: platform.height,
+        fps: platform.fps,
+        duration_ms: qa_report.probe.duration_ms,
+        bitrate_kbps: platform.bitrate_kbps,
+        video_codec: "h264".to_string(),
+        audio_codec: "aac".to_string(),
+        faststart: platform.faststart,
+        qa: qa_report,
+    })
+}
+
+pub fn render_episode(
+    connection: &Connection,
+    paths: &StoragePaths,
+    episode_id: &str,
+    platform_ids: Option<Vec<String>>,
+    include_subtitles: bool,
+    progress: &mut dyn FnMut(f64, &str),
+) -> ApiResult<RenderBatchResult> {
+    let project_id: String = connection
+        .query_row(
+            "SELECT project_id FROM episodes WHERE id = ?1",
+            params![episode_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| ApiError::not_found(format!("Episode '{episode_id}' not found")))?;
+    let platforms = platform_ids_for_render(connection, &project_id, platform_ids)?;
+    let project = storage::get_project(connection, &project_id)?;
+    let animation = match project.animation_preset_id.as_deref() {
+        Some(preset_id) => platform::get_animation_preset(connection, preset_id)?,
+        None => platform::list_animation_presets(connection)?
+            .into_iter()
+            .find(|preset| preset.is_builtin)
+            .ok_or_else(|| ApiError::not_found("Aucun preset d'animation disponible"))?,
+    };
+    let mut outputs = Vec::new();
+    let mut errors = Vec::new();
+    for (index, platform) in platforms.iter().enumerate() {
+        progress(
+            index as f64 / platforms.len().max(1) as f64 * 0.9,
+            &format!(
+                "Rendu {} ({}/{})",
+                platform.name,
+                index + 1,
+                platforms.len()
+            ),
+        );
+        match render_one(
+            connection,
+            paths,
+            &project_id,
+            episode_id,
+            platform,
+            &animation,
+            include_subtitles,
+        ) {
+            Ok(output) => outputs.push(output),
+            Err(error) => errors.push(RenderError {
+                platform_id: Some(platform.id.clone()),
+                message: error.message,
+            }),
+        }
+    }
+    progress(1.0, "Rendu terminé");
+    if outputs.is_empty() && !errors.is_empty() {
+        return Err(ApiError::new(
+            "RENDER_FAILED",
+            errors
+                .iter()
+                .map(|error| error.message.as_str())
+                .collect::<Vec<_>>()
+                .join("; "),
+        ));
+    }
+    Ok(RenderBatchResult {
+        episode_id: episode_id.to_string(),
+        outputs,
+        errors,
+    })
+}
+
+pub fn run_render_job(context: &JobContext, paths: &StoragePaths) -> Result<Value, String> {
+    let input: RenderInput = serde_json::from_value(context.payload.clone())
+        .map_err(|error| format!("Payload de rendu invalide: {error}"))?;
+    if input.episode_id.trim().is_empty() {
+        return Err("episodeId manquant".to_string());
+    }
+    context.log("info", "Préparation du rendu");
+    let connection = context
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let mut progress = |percent: f64, message: &str| {
+        context.progress(percent * 100.0);
+        context.log("info", message);
+    };
+    let result = render_episode(
+        &connection,
+        paths,
+        &input.episode_id,
+        input.platform_preset_ids,
+        input.include_subtitles.unwrap_or(true),
+        &mut progress,
+    )
+    .map_err(|error| error.message)?;
+    serde_json::to_value(result).map_err(|error| error.to_string())
+}
+
+pub fn render_start(
+    connection: &Connection,
+    jobs: &std::sync::Arc<crate::jobs::JobManager>,
+    input: RenderInput,
+) -> ApiResult<crate::models::Job> {
+    let project_id: String = connection
+        .query_row(
+            "SELECT project_id FROM episodes WHERE id = ?1",
+            params![input.episode_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| ApiError::not_found(format!("Episode '{}' not found", input.episode_id)))?;
+    let payload = serde_json::to_value(&input)?;
+    jobs.submit(
+        "render",
+        Some(project_id),
+        Some(input.episode_id.clone()),
+        payload,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_database;
+    use crate::models::CreateProjectInput;
+    use crate::storage::create_project;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use tempfile::tempdir;
+
+    fn ffmpeg_or_skip(connection: &Connection) -> Option<PathBuf> {
+        binaries::tool_path(connection, BinaryKind::Ffmpeg)
+            .ok()
+            .filter(|p| p.is_file())
+    }
+
+    fn image(ffmpeg: &Path, path: &Path, color: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let status = Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={color}:s=1080x1920:d=1"),
+                "-frames:v",
+                "1",
+                path.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    fn voice(ffmpeg: &Path, path: &Path, duration: i64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let status = Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency=440:duration={duration}:sample_rate=48000"),
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                path.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn renders_valid_mp4_variants_from_manifest() {
+        let dir = tempdir().unwrap();
+        let paths = StoragePaths::new(dir.path().join("app-data"));
+        let connection = open_database(&paths.db_path).unwrap();
+        let Some(ffmpeg) = ffmpeg_or_skip(&connection) else {
+            eprintln!("ffmpeg indisponible, test de rendu ignoré");
+            return;
+        };
+        let project = create_project(
+            &connection,
+            &paths,
+            CreateProjectInput {
+                name: "Rendu".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let timestamp = chrono::Utc::now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO episodes (id, project_id, number, title, created_at, updated_at) VALUES ('ep-1', ?1, 1, 'Épisode', ?2, ?2)",
+                params![project.id, timestamp],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO scenes (id, episode_id, position, title, description, created_at, updated_at) VALUES ('sc-1', 'ep-1', 1, 'Scène', 'Awa marche vers le fleuve.', ?1, ?1)",
+                params![timestamp],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO lines (id, episode_id, scene_id, position, text, duration_ms, created_at, updated_at) VALUES ('li-1', 'ep-1', 'sc-1', 1, 'Awa marche vers le fleuve et regarde le baobab.', 10000, ?1, ?1)",
+                params![timestamp],
+            )
+            .unwrap();
+        let storyboard =
+            crate::storyboard::generate_storyboard(&connection, &paths, "ep-1").unwrap();
+        assert!(storyboard.shots.len() >= 3);
+        let voice_path = paths.project_dir(&project.id).join("media/audio/01-01.wav");
+        voice(&ffmpeg, &voice_path, 10);
+        let voice_asset = "voice-asset";
+        connection
+            .execute(
+                "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, bytes, duration_ms, created_at, updated_at) VALUES (?1, ?2, 'ep-1', 'audio', 'media/audio/01-01.wav', 'audio/wav', 10000, 10000, ?3, ?3)",
+                params![voice_asset, project.id, timestamp],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "UPDATE lines SET audio_asset_id = ?1 WHERE id = 'li-1'",
+                params![voice_asset],
+            )
+            .unwrap();
+        for (index, shot) in storyboard.shots.iter().enumerate() {
+            let relative = crate::storyboard::canonical_shot_image_relative(1, shot.position);
+            let path = paths.project_dir(&project.id).join(&relative);
+            image(&ffmpeg, &path, ["#204060", "#406020", "#602040"][index % 3]);
+            let asset_id = format!("image-{index}");
+            connection
+                .execute(
+                    "INSERT INTO assets (id, project_id, episode_id, kind, relative_path, mime_type, created_at, updated_at) VALUES (?1, ?2, 'ep-1', 'image', ?3, 'image/png', ?4, ?4)",
+                    params![asset_id, project.id, relative, timestamp],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "UPDATE storyboard_shots SET image_asset_id = ?1, image_generated_prompt_hash = prompt_hash WHERE id = ?2",
+                    params![asset_id, shot.id],
+                )
+                .unwrap();
+        }
+        crate::platform::update_project_animation(
+            &connection,
+            &paths,
+            &project.id,
+            crate::models::UpdateProjectAnimationInput {
+                animation_preset_id: Some("anim-kinetic".into()),
+                scenes: None,
+            },
+        )
+        .unwrap();
+        let platforms = vec![
+            "platform-tiktok".to_string(),
+            "platform-youtube-shorts".to_string(),
+            "platform-instagram-reels".to_string(),
+            "platform-facebook-reels".to_string(),
+        ];
+        let mut progress = |_percent: f64, _message: &str| {};
+        let result = render_episode(
+            &connection,
+            &paths,
+            "ep-1",
+            Some(platforms),
+            true,
+            &mut progress,
+        )
+        .unwrap();
+        assert_eq!(result.outputs.len(), 4, "errors: {:?}", result.errors);
+        for output in &result.outputs {
+            assert!(Path::new(&output.path).is_file());
+            assert_eq!(output.width, 1080);
+            assert_eq!(output.height, 1920);
+            assert_eq!(output.fps, 30);
+            assert!(output.qa.ok, "QA errors: {:?}", output.qa.errors);
+            assert_eq!(output.qa.probe.width, 1080);
+            assert_eq!(output.qa.probe.height, 1920);
+            assert!((output.qa.probe.fps - 30.0).abs() < 0.2);
+            assert_eq!(output.qa.probe.video_codec.as_deref(), Some("h264"));
+            assert_eq!(output.qa.probe.audio_codec.as_deref(), Some("aac"));
+            assert!(output.qa.probe.faststart);
+            assert_eq!(output.qa.frames.len(), 3);
+            assert!(
+                Path::new(&paths.project_dir(&project.id).join(&output.relative_path)).is_file()
+            );
+            assert!(
+                Path::new(&paths.project_dir(&project.id).join(&output.metadata_path)).is_file()
+            );
+            assert!(output.qa.probe.duration_ms > 5000);
+            assert!(
+                (output.qa.probe.duration_ms - 10000).abs() < 800,
+                "duration {}",
+                output.qa.probe.duration_ms
+            );
+        }
+        let subtitle_count = std::fs::read_dir(paths.project_dir(&project.id).join("out"))
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().extension().and_then(|e| e.to_str()) == Some("ass"))
+            .count();
+        assert_eq!(subtitle_count, 4);
+    }
+}

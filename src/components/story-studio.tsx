@@ -3,11 +3,14 @@
 import { useState } from "react"
 import { ArrowLeftIcon, PlusIcon } from "lucide-react"
 
+import { StudioAnimation } from "@/components/studio-animation"
 import { StudioBible } from "@/components/studio-bible"
 import { StudioMedia } from "@/components/studio-media"
+import { StudioRender } from "@/components/studio-render"
 import { StudioScript } from "@/components/studio-script"
 import { StudioSoundtrack } from "@/components/studio-soundtrack"
 import { StudioStoryboard } from "@/components/studio-storyboard"
+import { StudioSubtitles } from "@/components/studio-subtitles"
 import { StudioVoice } from "@/components/studio-voice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -32,11 +35,13 @@ const textareaClassName =
   "min-h-24 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
 
 function EpisodeStoryboard({
+  projectId,
   episodeId,
   reloadToken,
   imageAssets,
   audioAssets,
 }: {
+  projectId: string
   episodeId: string
   reloadToken: number
   imageAssets: MediaAsset[]
@@ -46,6 +51,7 @@ function EpisodeStoryboard({
   return (
     <EpisodeStoryboardInner
       key={key}
+      projectId={projectId}
       episodeId={episodeId}
       imageAssets={imageAssets}
       audioAssets={audioAssets}
@@ -54,10 +60,12 @@ function EpisodeStoryboard({
 }
 
 function EpisodeStoryboardInner({
+  projectId,
   episodeId,
   imageAssets,
   audioAssets,
 }: {
+  projectId: string
   episodeId: string
   imageAssets: MediaAsset[]
   audioAssets: MediaAsset[]
@@ -67,7 +75,10 @@ function EpisodeStoryboardInner({
     <div className="space-y-6">
       <StudioVoice episodeId={episodeId} />
       <StudioStoryboard api={api} imageAssets={imageAssets} />
+      <StudioAnimation projectId={projectId} />
+      <StudioSubtitles projectId={projectId} episodeId={episodeId} />
       <StudioSoundtrack episodeId={episodeId} audioAssets={audioAssets} />
+      <StudioRender projectId={projectId} episodeId={episodeId} />
     </div>
   )
 }
@@ -203,6 +214,7 @@ function ProjectWorkspace({
         </div>
         {activeEpisodeId ? (
           <EpisodeStoryboard
+            projectId={project.id}
             episodeId={activeEpisodeId}
             reloadToken={reloadToken}
             imageAssets={imageAssets}

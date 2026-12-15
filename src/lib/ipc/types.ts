@@ -724,5 +724,188 @@ export type UpdateReviewInput = {
   flags?: string[] | null
 }
 
+export type PlatformPreset = {
+  id: string
+  slug: string
+  name: string
+  aspectRatio: string
+  width: number
+  height: number
+  fps: number
+  minDurationS: number
+  maxDurationS: number
+  safeZones: Record<string, unknown>
+  metadata: {
+    title?: string
+    description?: string
+    hashtags?: string[]
+  }
+  videoCodec: string
+  audioCodec: string
+  audioSampleRate: number
+  bitrateKbps: number
+  faststart: boolean
+  isBuiltin: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type SubtitleStyle = {
+  projectId: string
+  fontName: string
+  fontSize: number
+  outline: number
+  marginV: number
+  bold: boolean
+  primaryColor: string
+  outlineColor: string
+  alignment: number
+  maxChars: number
+  maxLines: number
+  updatedAt: string | null
+}
+
+export type UpdateSubtitleStyleInput = {
+  fontName?: string | null
+  fontSize?: number | null
+  outline?: number | null
+  marginV?: number | null
+  bold?: boolean | null
+  primaryColor?: string | null
+  outlineColor?: string | null
+  alignment?: number | null
+  maxChars?: number | null
+  maxLines?: number | null
+}
+
+export type SubtitleEvent = {
+  index: number
+  lineId: string
+  startMs: number
+  endMs: number
+  text: string
+  assText: string
+}
+
+export type SubtitleResult = {
+  episodeId: string
+  platformId: string
+  platformSlug: string
+  title: string
+  path: string
+  relativePath: string
+  width: number
+  height: number
+  style: SubtitleStyle
+  subtitleTemplate: string
+  events: SubtitleEvent[]
+}
+
+export type AnimationPreset = {
+  id: string
+  name: string
+  description: string
+  motionStyle: string
+  transitionStyle: string
+  subtitleTemplate: string
+  overlayTemplate: string
+  isBuiltin: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type SceneAnimation = {
+  sceneId: string
+  sceneTitle: string
+  motionStyle: string
+  transitionStyle: string
+}
+
+export type ProjectAnimation = {
+  projectId: string
+  animationPresetId: string | null
+  preset: AnimationPreset | null
+  scenes: SceneAnimation[]
+}
+
+export type UpdateSceneAnimationInput = {
+  sceneId: string
+  motionStyle?: string | null
+  transitionStyle?: string | null
+}
+
+export type UpdateProjectAnimationInput = {
+  animationPresetId?: string | null
+  scenes?: UpdateSceneAnimationInput[] | null
+}
+
+export type QaCheck = {
+  name: string
+  ok: boolean
+  message: string
+}
+
+export type QaFrame = {
+  timeMs: number
+  path: string
+  relativePath: string
+}
+
+export type RenderProbe = {
+  durationMs: number
+  width: number
+  height: number
+  fps: number
+  videoCodec: string | null
+  audioCodec: string | null
+  bitrateKbps: number
+  faststart: boolean
+}
+
+export type RenderQaReport = {
+  ok: boolean
+  probe: RenderProbe
+  frames: QaFrame[]
+  checks: QaCheck[]
+  errors: string[]
+  warnings: string[]
+}
+
+export type RenderOutput = {
+  episodeId: string
+  platformId: string
+  platformSlug: string
+  platformName: string
+  path: string
+  relativePath: string
+  metadataPath: string
+  width: number
+  height: number
+  fps: number
+  durationMs: number
+  bitrateKbps: number
+  videoCodec: string
+  audioCodec: string
+  faststart: boolean
+  qa: RenderQaReport
+}
+
+export type RenderError = {
+  platformId: string | null
+  message: string
+}
+
+export type RenderBatchResult = {
+  episodeId: string
+  outputs: RenderOutput[]
+  errors: RenderError[]
+}
+
+export type RenderInput = {
+  episodeId: string
+  platformPresetIds?: string[] | null
+  includeSubtitles?: boolean | null
+}
+
 export const JOB_UPDATED_EVENT = "job://updated"
 export const JOB_LOG_EVENT = "job://log"

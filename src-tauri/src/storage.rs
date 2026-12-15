@@ -490,6 +490,8 @@ fn insert_project_data(
                 "title",
                 "description",
                 "image_prompt",
+                "motion_style",
+                "transition_style",
                 "created_at",
                 "updated_at",
             ],
@@ -500,6 +502,16 @@ fn insert_project_data(
                 SqlValue::Text(json_string(row, "title")),
                 to_sql(json_optional_string(row, "description")),
                 to_sql(json_optional_string(row, "imagePrompt")),
+                SqlValue::Text(if json_string(row, "motionStyle").is_empty() {
+                    "auto".to_string()
+                } else {
+                    json_string(row, "motionStyle")
+                }),
+                SqlValue::Text(if json_string(row, "transitionStyle").is_empty() {
+                    "auto".to_string()
+                } else {
+                    json_string(row, "transitionStyle")
+                }),
                 SqlValue::Text(json_string(row, "createdAt")),
                 SqlValue::Text(json_string(row, "updatedAt")),
             ],
@@ -665,14 +677,15 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         tone: row.get(9)?,
         era: row.get(10)?,
         palette: row.get(11)?,
-        created_at: row.get(12)?,
-        updated_at: row.get(13)?,
+        animation_preset_id: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
     })
 }
 
-const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, created_at, updated_at";
+const PROJECT_COLUMNS: &str = "id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at";
 
-const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
+const INSERT_PROJECT_SQL: &str = "INSERT INTO projects (id, name, description, language, source_text, style_preset_id, platform_preset_id, voice_profile_id, provider_id, tone, era, palette, animation_preset_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)";
 
 fn validate_project_name(name: &str) -> ApiResult<String> {
     let trimmed = name.trim();
@@ -775,6 +788,7 @@ pub fn create_project(
         tone: None,
         era: None,
         palette: None,
+        animation_preset_id: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -794,6 +808,7 @@ pub fn create_project(
             project.tone,
             project.era,
             project.palette,
+            project.animation_preset_id,
             project.created_at,
             project.updated_at
         ],
@@ -963,6 +978,7 @@ pub fn duplicate_project(
         tone: source.tone.clone(),
         era: source.era.clone(),
         palette: source.palette.clone(),
+        animation_preset_id: source.animation_preset_id.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -982,6 +998,7 @@ pub fn duplicate_project(
             duplicate.tone,
             duplicate.era,
             duplicate.palette,
+            duplicate.animation_preset_id,
             duplicate.created_at,
             duplicate.updated_at
         ],
@@ -1147,6 +1164,16 @@ pub fn import_project_zip(
             .optional()?,
         None => None,
     };
+    let animation_preset_id = match manifest.project.animation_preset_id.as_deref() {
+        Some(preset_id) => connection
+            .query_row(
+                "SELECT id FROM animation_presets WHERE id = ?1",
+                params![preset_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?,
+        None => None,
+    };
     let mut project = Project {
         id: Uuid::new_v4().to_string(),
         name: validate_project_name(&manifest.project.name)?,
@@ -1160,6 +1187,7 @@ pub fn import_project_zip(
         tone: manifest.project.tone.clone(),
         era: manifest.project.era.clone(),
         palette: manifest.project.palette.clone(),
+        animation_preset_id,
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
@@ -1212,6 +1240,7 @@ pub fn import_project_zip(
                 project.tone,
                 project.era,
                 project.palette,
+                project.animation_preset_id,
                 project.created_at,
                 project.updated_at
             ],

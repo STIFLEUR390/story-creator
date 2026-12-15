@@ -8,10 +8,13 @@ mod images;
 mod jobs;
 mod library;
 mod models;
+mod platform;
 mod presets;
 mod production;
 mod prompts;
 mod providers;
+mod qa;
+mod render;
 mod review;
 mod script;
 mod secrets;
@@ -20,6 +23,7 @@ mod soundtrack;
 mod state;
 mod storage;
 mod storyboard;
+mod subtitles;
 mod tts;
 mod voice;
 
@@ -94,6 +98,10 @@ pub fn run() {
                 }
             });
             let jobs = Arc::new(JobManager::new(Arc::clone(&db), emitter));
+            let render_paths = paths.clone();
+            jobs.register_handler("render", move |context| {
+                render::run_render_job(&context, &render_paths)
+            })?;
             if let Err(error) = jobs.recover() {
                 log::error!("failed to recover jobs: {error}");
             }
@@ -198,6 +206,17 @@ pub fn run() {
             commands::soundtrack::soundtrack_import_music,
             commands::soundtrack::soundtrack_preview,
             commands::soundtrack::soundtrack_mix,
+            commands::platform::platform_presets_list,
+            commands::platform::platform_preset_get,
+            commands::platform::animation_presets_list,
+            commands::platform::project_animation_get,
+            commands::platform::project_animation_update,
+            commands::subtitles::subtitle_style_get,
+            commands::subtitles::subtitle_style_update,
+            commands::subtitles::subtitle_fonts_list,
+            commands::subtitles::subtitles_generate,
+            commands::render::render_start,
+            commands::render::render_validate,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

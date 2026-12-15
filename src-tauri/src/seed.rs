@@ -27,6 +27,7 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
             "UPDATE voice_profiles SET model = 'auto', updated_at = ?1 WHERE provider_id = 'freellmapi' AND model IN ('elevenlabs/eleven-multilingual-v2', 'google/gemini-2.5-flash-preview-tts', 'azure/mai-voice-1')",
             params![Utc::now().to_rfc3339()],
         )?;
+        seed_platform_and_animation_defaults(connection, &Utc::now().to_rfc3339())?;
         return Ok(());
     }
     let timestamp = Utc::now().to_rfc3339();
@@ -164,5 +165,86 @@ pub fn seed_defaults(connection: &rusqlite::Connection) -> ApiResult<()> {
         params![timestamp],
     )?;
 
+    seed_platform_and_animation_defaults(connection, &timestamp)?;
+    Ok(())
+}
+
+fn seed_platform_and_animation_defaults(
+    connection: &rusqlite::Connection,
+    timestamp: &str,
+) -> ApiResult<()> {
+    let platforms = [
+        (
+            "platform-tiktok",
+            r#"{"ui":{"top":120,"bottom":420,"left":60,"right":60},"subtitles":{"marginV":220},"cta":{"bottom":420}}"#,
+            r##"{"title":"Conte vertical","description":"Un conte court à regarder en boucle.","hashtags":["#conte","#storytelling","#tiktok"]}"##,
+        ),
+        (
+            "platform-youtube-shorts",
+            r#"{"ui":{"top":140,"bottom":380,"left":60,"right":60},"subtitles":{"marginV":200},"cta":{"bottom":380}}"#,
+            r##"{"title":"Conte en quelques secondes","description":"Un épisode de conte oral en format vertical.","hashtags":["#conte","#shorts","#youtubeshorts"]}"##,
+        ),
+        (
+            "platform-instagram-reels",
+            r#"{"ui":{"top":140,"bottom":400,"left":60,"right":60},"subtitles":{"marginV":220},"cta":{"bottom":400}}"#,
+            r##"{"title":"Conte du jour","description":"Un conte à partager en Reels.","hashtags":["#conte","#reels","#instagram"]}"##,
+        ),
+        (
+            "platform-facebook-reels",
+            r#"{"ui":{"top":120,"bottom":420,"left":60,"right":60},"subtitles":{"marginV":220},"cta":{"bottom":420}}"#,
+            r##"{"title":"Conte à découvrir","description":"Un conte oral en vidéo courte.","hashtags":["#conte","#reels","#facebook"]}"##,
+        ),
+    ];
+    for (id, safe_zones, metadata) in platforms {
+        connection.execute(
+            "UPDATE platform_presets SET aspect_ratio = '9:16', width = 1080, height = 1920, fps = 30, min_duration_s = 30, max_duration_s = 90, safe_zones_json = ?1, metadata_json = ?2, video_codec = 'libx264', audio_codec = 'aac', audio_sample_rate = 48000, bitrate_kbps = 8000, faststart = 1, updated_at = ?3 WHERE id = ?4 AND is_builtin = 1",
+            params![safe_zones, metadata, timestamp, id],
+        )?;
+    }
+
+    let animations = [
+        (
+            "anim-cinematic",
+            "Cinématique — zoom lent",
+            "Zoom avant doux, transitions en fondu, titre + CTA sobres.",
+            "zoom_in",
+            "fade",
+            "base",
+            "title_cta",
+        ),
+        (
+            "anim-documentary",
+            "Documentaire — pan",
+            "Panoramique latéral, transitions glissées, surlignage des sous-titres.",
+            "pan_left",
+            "slideleft",
+            "highlight",
+            "title",
+        ),
+        (
+            "anim-dynamic",
+            "Dynamique — parallaxe",
+            "Mouvement de parallaxe simulé, transitions dissolve, sous-titres accentués.",
+            "parallax",
+            "dissolve",
+            "bold",
+            "cta",
+        ),
+        (
+            "anim-kinetic",
+            "Kinétique — sous-titres animés",
+            "Zoom arrière et transitions circulaires, sous-titres kinétiques.",
+            "zoom_out",
+            "circleopen",
+            "kinetic",
+            "kinetic_overlay",
+        ),
+    ];
+    for (id, name, description, motion, transition, subtitle, overlay) in animations {
+        connection.execute(
+            "INSERT OR IGNORE INTO animation_presets (id, name, description, motion_style, transition_style, subtitle_template, overlay_template, is_builtin, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)",
+            params![id, name, description, motion, transition, subtitle, overlay, timestamp],
+        )?;
+    }
     Ok(())
 }

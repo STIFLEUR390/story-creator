@@ -41,12 +41,16 @@ Règle : aucun composant n'appelle `invoke` directement ; il passe par un servic
 | `production.rs` | Génération d'images du storyboard par lots de 3, noms canoniques `<ep>-<NN>.png`, reprise des manquantes, timeout/retries.                                              |
 | `soundtrack.rs` | Nappe synthétique ffmpeg (drone + bruit rose filtré), musique importée boucle/coupure, ducking, loudnorm deux passes -16 LUFS, aperçu/mix.                              |
 | `review.rs`     | Planche contact ffmpeg par épisode (grille + mapping cellules) et statuts/marqueurs de revue visuelle.                                                                  |
+| `platform.rs`   | Presets plateformes (encodage, safe zones, métadonnées) et presets d'animation/project animation + overrides scène.                                                     |
+| `subtitles.rs`  | Styles ASS projet, détection polices, découpage safe zones et génération `.ass` (overlays titre/CTA).                                                                   |
+| `render.rs`     | Moteur ffmpeg : recadrage/focus 9:16, Ken Burns, xfade, normalisation fps/setsar, mix audio, H.264/AAC faststart, exports multi-plateformes.                            |
+| `qa.rs`         | Validation rendu : ffprobe dimensions/fps/codecs/bitrate/faststart, frames clés, checks safe zones/shot durations/revue et erreurs/avertissements.                      |
 | `ai_http.rs`    | Client HTTP partagé (timeout 180 s, retries/backoff, mapping d'erreurs 401/402/429/5xx).                                                                                |
 | `models.rs`     | Types serde partagés (`Project`, `Job`, `ProviderConfig`, `StylePreset`, `TtsSynthesizeResult`, etc.).                                                                  |
 | `error.rs`      | `ApiError { code, message }` sérialisable pour toutes les commandes.                                                                                                    |
 | `commands/`     | Commandes Tauri par domaine (`projects`, `jobs`, `settings`, `providers`, `styles`, `media`) avec validation des entrées.                                               |
 
-Domaines IPC : `projects`, `providers`, `styles`, `media`, `settings` sont implémentés ; `script`, `storyboard`, `render` arrivent aux phases suivantes (`docs/IPC.md`).
+Domaines IPC : `projects`, `providers`, `styles`, `media`, `settings`, `bible`, `script`, `storyboard`, `voice`, `library`, `production`, `review`, `soundtrack`, `platform`, `subtitles` et `render` sont implémentés (`docs/IPC.md`).
 
 ### Dépendances Rust principales
 
@@ -79,7 +83,7 @@ Tout est sous le dossier app data de Tauri (`app.path().app_data_dir()`), par ex
 
 ### Migrations
 
-- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations` ; `0003_phase3.sql` : `projects.tone/era/palette`, table `storyboard_shots` ; `0004_phase4.sql` : `assets.is_favorite`, `storyboard_shots.review_status/review_flags_json`, table `soundtracks`).
+- Migrations SQL embarquées dans `src-tauri/migrations/` (`0001_init.sql` Phase 0/1, `0002_phase2.sql` : `projects.provider_id`, priorité/activation des providers, table `locations` ; `0003_phase3.sql` : `projects.tone/era/palette`, table `storyboard_shots` ; `0004_phase4.sql` : `assets.is_favorite`, `storyboard_shots.review_status/review_flags_json`, table `soundtracks` ; `0005_phase5.sql` : colonnes d'encodage des presets plateformes, `subtitle_styles`, `animation_presets`, `projects.animation_preset_id`, overrides `scenes.motion_style/transition_style`).
 - Tableau `MIGRATIONS` dans `db.rs` ; application dans une transaction par version et `PRAGMA user_version`.
 - Une base plus récente que l'application est refusée avec une erreur explicite.
 - Migrations idempotentes (relancer ne réapplique pas une version déjà appliquée).
@@ -219,6 +223,14 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 - **Bande son** (`soundtrack_*`) : configuration par épisode (`soundtracks`, incluse au manifeste) : mode `none|synth|music`, asset musique, boucle, ducking, volumes voix/musique en dB, fades, fréquence/bruit de la nappe, cible -16 LUFS. Nappe générée en cache par ffmpeg (`sine` + `anoisesrc color=pink` filtré + fades). Mixage : concaténation des WAV de lignes, fond bouclé/coupé à la durée voix avec fades, `sidechaincompress` voix→musique, volumes, loudnorm deux passes (`I=-16:TP=-1.5:LRA=11` mesuré puis linéaire) vers `out/<ep>-mix.wav`. Aperçu MP3 15 s max en data URL pour lecture UI.
 - **Revue visuelle** (`review_*`) : `storyboard_shots.review_status` (`pending|approved|rejected`) et `review_flags_json` (`off_topic`, `duplicate`, `watermark`, `low_quality`), remis à `pending` quand l'image/prompt change. Planche contact ffmpeg (`out/<ep>-contact-sheet.png`) : grille 4 colonnes max, cellules 216×384, mapping `shotId → ligne/colonne/x/y`, positions manquantes signalées, image renvoyée en data URL pour affichage dans `/studio`.
 
+## 7quater. Montage, sous-titres, animations et QA (Phase 5)
+
+- **Presets plateformes** : TikTok, YouTube Shorts, Instagram Reels, Facebook Reels seedés en 9:16 1080×1920, 30 fps, H.264 + AAC 48 kHz, 8000 kb/s, faststart, durées 30–90 s, safe zones UI/sous-titres/CTA et métadonnées (titre, description, hashtags). Une même épisode peut être rendue en une ou plusieurs variantes (`render_start` avec `platformPresetIds`).
+- **Sous-titres ASS** (`subtitles_generate`) : style par projet (`subtitle_styles` : police, taille, contour, MarginV, couleur, gras, alignment, max chars/lignes), découpage aux virgules/espaces, pages de 2 lignes par défaut, `PlayResX/Y` réels, marge effective = max(style, safe zone plateforme). Templates base/surlignage/kinétique selon le preset d'animation ; overlays titre/CTA optionnels. Fichier `out/<ep>-<slug>.ass`.
+- **Animations** : 4 presets seedés (`anim-cinematic`, `anim-documentary`, `anim-dynamic`, `anim-kinetic`) avec mouvement (zoom/pan/parallaxe/statique), transition (`fade`, `slide`, `dissolve`, `circleopen`, etc.), template de sous-titres et overlay. Overrides par scène (`scenes.motion_style/transition_style`) ; UI de prévisualisation CSS + sélection.
+- **Moteur de rendu** (`render_episode`) : mix audio Phase 4 (`out/<ep>-mix.wav`), images du storyboard recadrées selon focus 9:16, Ken Burns, transitions `xfade` 0,35 s avec offsets calculés pour conserver la durée audio, normalisation fps/format/setsar, sous-titres ASS brûlés, encodage H.264 sélectionné via diagnostic (`libx264`/`libopenh264`), AAC 48 kHz, bitrate plateforme, `+faststart`. Sortie `out/<ep>-<slug>.mp4` + sidecar metadata JSON. Exécuté via la file de jobs (`render` handler, progression/logs, annulation/réessai).
+- **QA** (`render_qa` / incluse dans le rendu) : ffprobe (durée, dimensions, fps, codecs, bitrate, faststart), extraction de 3 frames clés dans `out/qa/`, vérification des dimensions/fps/codecs, durée cible, bitrate, faststart, safe zones sous-titres, durées de plans 2,5–6 s, marqueurs de revue (filigrane/hors-sujet/doublon). Les erreurs bloquent le rapport (`qa.ok=false`), les avertissements sont visibles dans l'UI avant validation finale.
+
 ## 8. Sécurité et robustesse
 
 - Validation côté Rust de toutes les entrées de commandes (noms non vides, tailles, URL http(s), format d'image, outils connus, clés de réglages bornées).
@@ -230,4 +242,4 @@ Tous les travaux longs passent par `JobManager` : l'UI n'attend jamais un traite
 
 - Prérequis : Bun ≥ 1.4, Node ≥ 22.23.4, Rust stable, dépendances système Tauri (Linux : `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`).
 - `bun install` puis `bun run fetch:ffmpeg` avant `bun run tauri dev`.
-- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (52 tests + 1 smoke réseau ignoré : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage 1800 mots → 6 épisodes, édition/réordonnancement, storyboard, voix off cache/reprise, bibliothèque, 20 images par lots + reprise + timeout, mixage 3 épisodes à -16 LUFS, planche contact/revue ; smoke test réseau réel optionnel `real_freellmapi_smoke_test` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.
+- Vérifications : `cargo test --manifest-path src-tauri/Cargo.toml` (57 tests + 4 smoke réseau ignorés : migrations, stockage/export/import, jobs, binaires, providers/fallback/genai, presets/prompts, TTS, images, bible, découpage 1800 mots → 6 épisodes, édition/réordonnancement, storyboard, voix off cache/reprise, bibliothèque, 20 images par lots + reprise + timeout, mixage 3 épisodes à -16 LUFS, planche contact/revue, presets plateformes/animations, ASS/safe zones, rendu 4 plateformes 1080×1920 + QA ; smoke tests réseau réels optionnels `real_freellmapi_*` avec `STORY_CREATOR_API_KEY_FREELLMAPI` et `--ignored`), `bun run lint`, `bun run typecheck`, `bun run build`.
